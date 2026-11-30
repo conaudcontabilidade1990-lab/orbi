@@ -32,6 +32,8 @@ DESMARCAR = ([(-858, y) for y in (236, 350, 369, 388, 407, 426, 464, 483, 502, 5
 FIM_OK = ("sucesso", "gravad", "regerad", "concluid", "finalizad", "realizad")
 NADA = ("nenhum", "nao ha", "nao existe", "nao foram encontrad", "nao possui")
 PERGUNTA = ("deseja", "confirma")
+# perguntas que só abrem relatório/visualização: responde Não (senão abre uma tela e trava a rodada)
+PERGUNTA_NAO = ("visualiz", "imprimir", "exibir", "ver os", "listar")
 
 
 def _trecho(msg, chaves):
@@ -129,9 +131,18 @@ class RegerarLancamentos(Rotina):
             msg = self._mensagem(t, base)
             if msg:
                 if any(p in msg for p in PERGUNTA):
-                    t.log(f"  pergunta do Domínio: '…{_trecho(msg, PERGUNTA)}…' — respondo Sim (Enter)")
-                    t.teclas("enter")
-                    t.dormir(1.5)
+                    if any(p in msg for p in PERGUNTA_NAO):
+                        t.log(f"  pergunta do Domínio: '…{_trecho(msg, PERGUNTA)}…' — respondo Não")
+                        t.teclas("n")
+                        t.dormir(1.5)
+                        if any(p in self._mensagem(t, base) for p in PERGUNTA_NAO):  # N não funcionou: Tab até o Não
+                            t.teclas("tab")
+                            t.teclas("enter")
+                            t.dormir(1.5)
+                    else:
+                        t.log(f"  pergunta do Domínio: '…{_trecho(msg, PERGUNTA)}…' — respondo Sim (Enter)")
+                        t.teclas("enter")
+                        t.dormir(1.5)
                     continue
                 if any(p in msg for p in NADA):
                     t.log(f"  Domínio: '…{_trecho(msg, NADA)}…'")
