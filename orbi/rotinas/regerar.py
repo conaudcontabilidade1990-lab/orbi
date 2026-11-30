@@ -34,6 +34,15 @@ NADA = ("nenhum", "nao ha", "nao existe", "nao foram encontrad", "nao possui")
 PERGUNTA = ("deseja", "confirma")
 
 
+def _trecho(msg, chaves):
+    """O pedaço da leitura em volta da palavra-chave encontrada (para o registro)."""
+    for k in chaves:
+        i = msg.find(k)
+        if i >= 0:
+            return msg[max(0, i - 60):i + 60].strip()
+    return msg[:120]
+
+
 def _janela(t):
     for xis in t.botoes_fechar("area_janelas"):
         if "regerar" in imp._titulo_da_janela(t, xis):
@@ -98,7 +107,8 @@ class RegerarLancamentos(Rotina):
         if self._marcada(t, x, y) == marcar:
             return
         t.clicar_em(x, y, espera=0.3)
-        if self._marcada(t, x, y) != marcar:
+        # o Domínio às vezes demora a redesenhar a caixa: confere por até 3 s antes de desistir
+        if not t.aguardar(lambda: self._marcada(t, x, y) == marcar, 3, intervalo=0.3):
             raise Parar(f"Não consegui {'marcar' if marcar else 'desmarcar'} '{nome}'.")
 
     def _gravar_habilitado(self, t, xis):
@@ -119,16 +129,16 @@ class RegerarLancamentos(Rotina):
             msg = self._mensagem(t, base)
             if msg:
                 if any(p in msg for p in PERGUNTA):
-                    t.log(f"  pergunta do Domínio: '{msg[:120]}' — respondo Sim (Enter)")
+                    t.log(f"  pergunta do Domínio: '…{_trecho(msg, PERGUNTA)}…' — respondo Sim (Enter)")
                     t.teclas("enter")
                     t.dormir(1.5)
                     continue
                 if any(p in msg for p in NADA):
-                    t.log(f"  Domínio: '{msg[:120]}'")
+                    t.log(f"  Domínio: '…{_trecho(msg, NADA)}…'")
                     t.teclas("enter")
                     return "nada"
                 if any(p in msg for p in FIM_OK):
-                    t.log(f"  Domínio: '{msg[:120]}'")
+                    t.log(f"  Domínio: '…{_trecho(msg, FIM_OK)}…'")
                     t.teclas("enter")
                     t.dormir(1.0)
                     return "ok"
