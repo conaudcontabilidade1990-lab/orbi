@@ -115,6 +115,10 @@ class Dominio:
             return
         rot = self.MENU[x - 100]
         self.cl.append("menu:" + rot)
+        if getattr(self, "troca_menu", False) and rot.lower()[:4] in ("entr", "said", "saíd", "serv"):
+            novo = "servicos" if rot.lower().startswith("serv") else rot.lower()
+            if not novo.startswith(self.menu[:4]):     # outro tipo: tem notas 'demais' de novo, sem 2554
+                self.menu, self.n2554, self.ndemais = novo, False, True
         if rot.lower().startswith(self.menu[:4]):
             self.janela = True
     def _dialogo(self):
@@ -237,3 +241,10 @@ assert codigo_no_canto("maria silva - 3-00") == "300" and codigo_no_canto("ria -
 assert codigo_no_canto("loja teste - 303 out/2026") == "303" and codigo_no_canto("3-00 out/2026") == "300"
 assert nome_confere("maria silva", "MARIA JOSE DA SILVA") and not nome_confere("maria silva", "JOAO PEREIRA")
 print("ok: canto com traço no código")
+
+# rotina única: Entradas, Saídas e Serviços na mesma empresa, trocando uma vez
+from orbi.rotinas.parcelas import GerarParcelasTodas  # noqa: E402
+dm = Dominio(); dm.troca_menu = True
+print(GerarParcelasTodas().executar_empresa(dm, "52", False))
+assert dm.cl.count("troca_empresa") == 1, dm.cl.count("troca_empresa")
+print("ok: geração única", dm.gerados)

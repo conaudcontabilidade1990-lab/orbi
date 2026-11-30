@@ -9,7 +9,7 @@ import re
 import time
 
 from .. import dominio as d
-from ..tela import Parar
+from ..tela import Parar, Pular
 from .base import Rotina
 
 
@@ -167,6 +167,10 @@ class GerarParcelas(Rotina):
     def executar_empresa(self, t, codigo, simular):
         d.trazer_para_frente(t)
         d.trocar_empresa(t, codigo)
+        return self.gerar(t, codigo, simular)
+
+    def gerar(self, t, codigo, simular):
+        """Faz a geração na empresa que já está aberta no Domínio."""
         d.abrir_gerar_parcelas(t, self.ponto_menu, self.palavra_titulo)
 
         if self._buscar(t) == "vazio":
@@ -274,6 +278,9 @@ class GerarParcelasEntradas(GerarParcelas):
     def executar_empresa(self, t, codigo, simular):
         d.trazer_para_frente(t)
         d.trocar_empresa(t, codigo)
+        return self.gerar(t, codigo, simular)
+
+    def gerar(self, t, codigo, simular):
         d.abrir_gerar_parcelas(t, self.ponto_menu, self.palavra_titulo)
         feitos = []
 
@@ -316,3 +323,36 @@ class GerarParcelasEntradas(GerarParcelas):
         if simular:
             return "SIMULAÇÃO ok — " + "; ".join(feitos) + "; nada gerado"
         return "parcelas geradas: " + " e ".join(feitos)
+
+
+class GerarParcelasTodas(Rotina):
+    """Entradas, Saídas e Serviços numa rodada só: troca de empresa uma vez e gera os três tipos."""
+    precisa_regioes = ("campo_parcelas",)
+
+    def __init__(self):
+        self.id = "parcelas_todas"
+        self.departamento = "fiscal"
+        self.nome = "Gerar parcelas — Entradas, Saídas e Serviços"
+        self.descricao = ("Para cada empresa (trocando uma vez só): gera as parcelas de Entradas (2554 com 25 "
+                          "dias, demais com 1 dia), depois Saídas e Serviços (1 dia). Se a janela de um tipo "
+                          "não abrir, pula só aquele tipo e segue. Em simulação só confere os diálogos.")
+        self.tipos = (GerarParcelasEntradas(),
+                      GerarParcelas("saidas", "Saídas", "menu_saidas", "saidas"),
+                      GerarParcelas("servicos", "Serviços", "menu_servicos", "servicos"))
+
+    def executar_empresa(self, t, codigo, simular):
+        d.trazer_para_frente(t)
+        d.trocar_empresa(t, codigo)
+        partes = []
+        for r in self.tipos:
+            rotulo = r.nome.split("—")[-1].strip()
+            t.log(f"  — {rotulo} —")
+            try:
+                res = r.gerar(t, codigo, simular)
+            except Pular as e:
+                t.foto(f"pulado_{codigo}_{r.id}")
+                d.fechar_janelas_abertas(t)
+                res = f"PULADO ({e})"
+            t.log(f"    {rotulo}: {res}")
+            partes.append(f"{rotulo}: {res}")
+        return " · ".join(partes)
