@@ -103,7 +103,6 @@ class GerarParcelas(Rotina):
         inicio = time.time()
         proximo_aviso = 300
         parado_desde = None      # Domínio sem trabalhar e tela sem mudar desde quando
-        dialogo_ok = 0           # leituras seguidas com o diálogo Gerar de volta e sem ampulheta
         anterior = None
         while True:
             if t.esperar("mensagem", {"sucesso": d.MSG["sucesso"]}, 3, intervalo=1.0) == "sucesso":
@@ -111,14 +110,8 @@ class GerarParcelas(Rotina):
                 return
             passou = time.time() - inicio
             ocupado = t.ocupado()
-            # Às vezes o Domínio termina SEM mostrar a mensagem: o diálogo Gerar volta (ou a tela para).
-            if not ocupado and passou > 8 and "quantidade de parcelas" in t.ler("dialogo_gerar"):
-                dialogo_ok += 1
-                if dialogo_ok >= 3:
-                    t.log("  terminou sem a mensagem de sucesso (o diálogo Gerar voltou) — confiro pela nova busca")
-                    return
-            else:
-                dialogo_ok = 0
+            # Às vezes o Domínio termina SEM mostrar a mensagem. O diálogo Gerar fica na tela o tempo todo
+            # (inclusive gerando), então o único sinal é a tela parada por 3 min sem ampulheta.
             try:
                 img = t.imagem("area_janelas").resize((160, 90))
             except Exception:
@@ -141,15 +134,34 @@ class GerarParcelas(Rotina):
                 raise Parar("Não vi 'Parcelas geradas com sucesso.' em 3 horas. NÃO gerei de novo e não cancelei nada.")
 
     def _fechar_dialogo_apos_gerar(self, t):
-        """Depois do OK do sucesso o Domínio mostra de novo o diálogo Gerar: espera ele voltar e cancela."""
+        """Depois de gerar o diálogo Gerar continua na tela: cancela e espera ele fechar.
+
+        Se o Domínio ainda estiver trabalhando (o Cancelar não responde), continua esperando — até 30 min —
+        e aceita a mensagem de sucesso se ela aparecer nesse meio tempo. Nunca clica em Gerar de novo."""
         dialogo = lambda: "quantidade de parcelas" in t.ler("dialogo_gerar")  # noqa: E731
-        if t.aguardar(dialogo, 4, intervalo=0.3):
-            t.clicar("dlg_cancelar", espera=0.4)
-            if t.aguardar(lambda: not dialogo(), 3, intervalo=0.3) is False:
-                t.clicar("dlg_cancelar", espera=0.6)   # segunda tentativa
-                if dialogo():
-                    raise Parar("O diálogo Gerar não fechou depois de gerar. As parcelas foram geradas; "
-                                "parei antes da conferência.")
+        if not t.aguardar(dialogo, 4, intervalo=0.3):
+            return
+        inicio = time.time()
+        aviso = 120
+        ok_dado = False
+        while time.time() - inicio < 1800:
+            if not ok_dado and t.esperar("mensagem", {"sucesso": d.MSG["sucesso"]}, 1, intervalo=0.5) == "sucesso":
+                t.log("  a mensagem de sucesso apareceu agora")
+                t.clicar("btn_ok_sucesso", espera=0.8)
+                ok_dado = True
+                continue
+            if not dialogo():
+                return
+            if not t.ocupado():
+                t.clicar("dlg_cancelar", espera=0.4)
+            if t.aguardar(lambda: not dialogo(), 8, intervalo=0.5):
+                return
+            if time.time() - inicio >= aviso:
+                t.log(f"  o Domínio ainda não liberou o diálogo Gerar ({int(time.time() - inicio) // 60} min) — "
+                      "deve estar terminando de gerar; aguardando")
+                aviso += 300
+        raise Parar("O diálogo Gerar não fechou em 30 min depois de gerar. NÃO gerei de novo; "
+                    "parei antes da conferência.")
 
     # ---- por empresa ----
     def executar_empresa(self, t, codigo, simular):

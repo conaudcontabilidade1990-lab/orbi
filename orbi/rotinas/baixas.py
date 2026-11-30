@@ -173,6 +173,9 @@ class BaixarParcelas(Rotina):
         # quanto mais parcelas, mais demora: o tempo que a tela levou para abrir dá a medida.
         # Com totais zerados/diferentes, só desiste depois de max(10 min, 3x esse tempo) sem mudança.
         paciencia = int(max(600, 3 * abrir_s))
+        # enquanto gera, os lançamentos entram aos poucos e débito = crédito o tempo todo: só considera
+        # pronto quando os totais ficam parados por um bom tempo (mín. 1 min, até 5 min em empresa grande)
+        estavel_s = int(max(60, min(300, abrir_s / 4)))
         t.clicar_em(*_r(bx, B_GERAR), espera=1.5)
         t.log(f"  gerando os lançamentos contábeis... (pode demorar; espero até {paciencia // 60} min sem mudança)")
         # espera o Domínio terminar: totais iguais por 3 leituras seguidas, sem 'aguarde' na tela
@@ -189,7 +192,7 @@ class BaixarParcelas(Rotina):
             deb, cred = atual
             pronto = deb is not None and cred is not None and deb == cred and deb > 0
             # pronto: débito = crédito estável; zerado/diferente: só desiste depois da 'paciencia' sem mudar nada
-            if (pronto and iguais >= 2) or (iguais * 2 >= paciencia):
+            if (pronto and iguais * 2 >= estavel_s) or (iguais * 2 >= paciencia):
                 break
             if esperado % 300 == 0:
                 t.log(f"  ainda gerando... {esperado // 60} min")
@@ -206,6 +209,7 @@ class BaixarParcelas(Rotina):
             t.aviso(f"débito {deb} ≠ crédito {cred}: não gravei")
             return f"NÃO gravado — débito {deb} e crédito {cred} diferentes ou zerados; cancelei e pulei"
 
+        t.log(f"  totais iguais e parados há {estavel_s} s (débito = crédito = {deb:.2f}) — gravando")
         t.clicar_em(*_r(bx, B_GRAVAR), espera=1.0)
 
         def gravou():

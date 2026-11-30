@@ -19,6 +19,9 @@ ROT = {r.id: r for r in ROTINAS}
 class Dominio:
     """Imita o Domínio: notas 2554 e 'demais' sem parcelas, que somem ao gerar."""
 
+    def ocupado(self):
+        return False
+
     def __init__(self, tem_2554=True, tem_demais=True, dias_lidos=None, menu="entradas"):
         self.cfg, self.P, self.R = cfg, cfg["pontos"], cfg["regioes"]
         self.T = dict(cfg["tempos"], busca=0)
