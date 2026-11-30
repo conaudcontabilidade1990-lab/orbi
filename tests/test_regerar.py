@@ -70,8 +70,8 @@ class Tela:
                     self.estado = "msg_gravado" if self.msg_gravar else "gravado"
 
     def ler(self, regiao, **k):
-        if isinstance(regiao, tuple) and regiao[2] == 82:
-            alvo = rg.R_DATA_INI if regiao[1] - XIS[1] == 48 else rg.R_DATA_FIM
+        if isinstance(regiao, tuple) and regiao[2] in (82, 68):
+            alvo = rg.R_DATA_INI if regiao[1] - XIS[1] < 60 else rg.R_DATA_FIM
             return self.datas.get(alvo, "")
         if self.estado == "msg_gravado":
             return "lancamentos gravados com sucesso"

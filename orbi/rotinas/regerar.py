@@ -18,6 +18,8 @@ MENU_REGERAR = ["lancamentos contabeis"]
 # a partir do [X] da janela "Regerar Lançamentos Contábeis" (medido em 1366x768)
 R_DATA_INI, R_DATA_FIM = (-724, 58), (-724, 83)
 R_LER_INI, R_LER_FIM = (-756, 48, 82, 21), (-756, 73, 82, 21)
+# leitura só do texto da data (sem a borda e sem as setinhas), com folga ao redor
+R_TXT_INI, R_TXT_FIM = (-756, 46, 68, 25), (-756, 71, 68, 25)
 R_REGERAR, R_GRAVAR, R_FECHAR = (-42, 46), (-42, 78), (-42, 110)
 OPCOES_MARCAR = {"não regerar lançamentos alterados manualmente": (-491, 52),
                  "não regerar lançamentos conciliados": (-491, 71)}
@@ -62,18 +64,29 @@ class RegerarLancamentos(Rotina):
         t.dormir(1.0)          # deixa terminar de desenhar
         return xis
 
-    def _data(self, t, xis, clique, regiao, data, nome):
+    def _ler_data(self, t, xis, regioes, data):
+        lidos = []
+        for reg in regioes:
+            for fator, binar, borda, contr in ((3, False, 0, False), (4, True, 10, False), (5, False, 10, False),
+                                               (3, False, 12, True), (2, False, 6, False)):
+                lido = t.ler(_r(xis, reg), fator=fator, binarizar=binar, borda=borda, contraste=contr)
+                if data_confere(lido, data):
+                    return True, lido
+                lidos.append(lido)
+        return False, next((x for x in lidos if x), "")
+
+    def _data(self, t, xis, clique, regioes, data, nome):
         lido = ""
         for _ in range(2):
             t.clicar_em(*_r(xis, clique), espera=0.2)
             t.teclas("home")
             t.digitar(data.strftime("%d%m%Y"), espera=0.3)
             t.teclas("tab")
-            t.dormir(0.4)
-            for fator, binar in ((3, False), (4, True), (5, False)):
-                lido = t.ler(_r(xis, regiao), fator=fator, binarizar=binar)
-                if data_confere(lido, data):
-                    return
+            t.dormir(0.6)
+            ok, lido = self._ler_data(t, xis, regioes, data)
+            if ok:
+                return
+        t.log(f"  [X] da janela em {xis}; leitura da data {nome}: '{lido}'")
         raise Parar(f"Não consegui preencher a data {nome} com {data:%d/%m/%Y} (lido: '{lido}').")
 
     @staticmethod
@@ -143,8 +156,9 @@ class RegerarLancamentos(Rotina):
         ini, fim = periodo_da_competencia(self.competencia)
         xis = self._abrir(t)
 
-        self._data(t, xis, R_DATA_INI, R_LER_INI, ini, "inicial")
-        self._data(t, xis, R_DATA_FIM, R_LER_FIM, fim, "final")
+        t.log(f"  tela Regerar aberta ([X] em {xis[0]},{xis[1]})")
+        self._data(t, xis, R_DATA_INI, (R_TXT_INI, R_LER_INI), ini, "inicial")
+        self._data(t, xis, R_DATA_FIM, (R_TXT_FIM, R_LER_FIM), fim, "final")
         for nome, off in OPCOES_MARCAR.items():
             self._deixar(t, xis, off, True, nome)
         for nome, off in LANC_MARCAR.items():
