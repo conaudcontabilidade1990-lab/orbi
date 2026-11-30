@@ -6,6 +6,7 @@ e acrescente uma instância na lista ROTINAS abaixo. Ela aparece sozinha na tela
 from .base import Rotina, Resultado  # noqa: F401
 from .parcelas import GerarParcelas, GerarParcelasEntradas, GerarParcelasTodas
 from .baixas import BaixarParcelas, BaixarParcelasTodas
+from .regerar import RegerarLancamentos
 from .xml_hub import ImportarXml, MarcarImportados, SepararXml
 
 ROTINAS = [
@@ -17,6 +18,7 @@ ROTINAS = [
     BaixarParcelas("baixas_entradas", "Baixar parcelas — Entradas", "entradas", "Pagar", "Pagar", "Entrada"),
     BaixarParcelas("baixas_saidas", "Baixar parcelas — Saídas", "saidas", "Receber", "Receber", "Emissão"),
     BaixarParcelas("baixas_servicos", "Baixar parcelas — Serviços", "servicos", "Receber", "Receber", "Emissão"),
+    RegerarLancamentos(),
     ImportarXml(),
     SepararXml(),
     MarcarImportados(),
