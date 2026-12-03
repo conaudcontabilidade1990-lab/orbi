@@ -105,3 +105,10 @@ t = Tela()
 res = r.executar_empresa(t, "704", True)
 assert "simulado" in res and t.estado == "nao", (res, t.estado)
 print("ok: simulação responde Não")
+
+from orbi.rotinas.base import Resultado  # noqa: E402
+r.ao_terminar([Resultado("704", "salva"), Resultado("12", "NÃO FEITA: A tela 'DAS' não abriu. (tela salva: x.png)", False)],
+              {"12": "OUTRA EMPRESA LTDA"}, False, print)
+txt = next((TMP / "Desktop" / "Simples Nacional" / "11.2026").glob("Não emitidas*.txt")).read_text("utf-8-sig")
+assert "12 - OUTRA EMPRESA LTDA - A tela 'DAS' não abriu." in txt, txt
+print("ok: lista de não emitidas")

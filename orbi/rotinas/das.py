@@ -79,9 +79,11 @@ class EmitirDas(Rotina):
     departamento = "fiscal"
     nome = "Emitir guia do Simples Nacional (DAS)"
     usa_competencia = True
+    pula_em_erro = True       # qualquer erro/mensagem diferente: deixa a empresa para depois e segue
     descricao = ("Relatórios > Guias > Federais > DAS por certificado digital por procuração: gera a guia no "
                  "PGDAS-D e salva em Área de trabalho\\Simples Nacional\\MM.AAAA\\EMPRESA - DAS - MM-AAAA.pdf. "
-                 "Em simulação vai até a pergunta de salvar e gerar a guia, tira foto do resumo e responde Não.")
+                 "Em simulação vai até a pergunta de salvar e gerar a guia, tira foto do resumo e responde Não. "
+                 "Qualquer erro numa empresa pula só ela; no fim grava 'Não emitidas - data.txt' na pasta do mês.")
 
     # ---- pasta ----
     def _pasta_local(self, ano, mes):
@@ -266,6 +268,39 @@ class EmitirDas(Rotina):
         if f:
             t.clicar_em(*f, espera=1.5)
         d.fechar_janelas_abertas(t)
+
+    def depois_do_erro(self, t):
+        """Deixa o Domínio limpo para a próxima empresa: responde OK/Não a mensagens que sobraram (nunca Sim)
+        e fecha guia, PGDAS e DAS."""
+        W, H = t.cfg["resolucao"]
+        for _ in range(4):
+            pal = t.palavras((0, 0, W, H - 40))
+            tit = next(((p[1], p[2]) for p in pal if p[0].strip(":") in AVISOS + ("erro",)), None)
+            b = _botao(pal, ("ok", "no", "nao", "cancel", "cancelar", "fechar"), tit) if tit else None
+            if not b:
+                break
+            t.clicar_em(*b, espera=1.5)
+        self._fechar_tudo(t)
+
+    def ao_terminar(self, resultados, nomes, simular, log):
+        falhas = [r for r in resultados if not r.ok]
+        if not falhas or not self.competencia:
+            return
+        agora = time.localtime()
+        (a0, m0), (a1, m1) = self.competencia
+        linhas = [f"Guias do Simples Nacional NÃO emitidas — competência {m0:02d}/{a0}"
+                  + (f" a {m1:02d}/{a1}" if (a0, m0) != (a1, m1) else "")
+                  + f" — rodada de {time.strftime('%d/%m/%Y %H:%M', agora)}"
+                  + (" (SIMULAÇÃO)" if simular else ""), ""]
+        for r in falhas:
+            motivo = re.sub(r"\s*\(tela salva:.*?\)\s*$", "", r.texto.split(": ", 1)[-1])
+            linhas.append(f"{r.empresa} - {nomes.get(r.empresa, '') or '(sem nome)'} - {motivo}")
+        pasta = self._pasta_local(a0, m0)
+        pasta.mkdir(parents=True, exist_ok=True)
+        arq = pasta / (f"Não emitidas - {time.strftime('%d-%m-%Y %Hh%M', agora)}"
+                       + (" (simulação)" if simular else "") + ".txt")
+        arq.write_text("\r\n".join(linhas) + "\r\n", encoding="utf-8-sig")
+        log(f"Empresas não emitidas ({len(falhas)}) salvas em: {arq}")
 
     # ---- por empresa ----
     def executar_empresa(self, t, codigo, simular):

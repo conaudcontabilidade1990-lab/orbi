@@ -1251,15 +1251,32 @@ class App:
                     self.log(f"  !! PULADA: {e}")
                     registrar(cod, "erro", str(e))
                     seguidas += 1
-                    if seguidas >= 3:
+                    if seguidas >= 3 and not getattr(rot, "pula_em_erro", False):
                         self.log("!! 3 empresas seguidas não puderam ser acessadas — parei para conferir.")
                         break
                     continue
-                except Parar as e:
-                    img = t.foto(f"parada_{cod}")
-                    resultados.append(Resultado(cod, f"PARADO: {e} (tela salva: {img.name})", False))
-                    self.log(f"  !! PARADO: {e}")
-                    registrar(cod, "erro", str(e))
+                except Cancelado:
+                    raise
+                except Exception as e:
+                    if type(e).__name__ == "FailSafeException":
+                        raise
+                    pula = getattr(rot, "pula_em_erro", False)
+                    if not pula and not isinstance(e, Parar):
+                        raise
+                    img = t.foto(f"{'pulada' if pula else 'parada'}_{cod}")
+                    motivo = str(e) if isinstance(e, Parar) else f"{type(e).__name__}: {e}"
+                    if pula:
+                        resultados.append(Resultado(cod, f"NÃO FEITA: {motivo} (tela salva: {img.name})", False))
+                        self.log(f"  !! NÃO FEITA (sigo para a próxima): {motivo}")
+                        registrar(cod, "erro", motivo)
+                        try:
+                            rot.depois_do_erro(t)
+                        except Exception as e2:      # noqa: BLE001 — limpeza é só tentativa
+                            self.log(f"  (limpeza depois do erro falhou: {e2})")
+                        continue
+                    resultados.append(Resultado(cod, f"PARADO: {motivo} (tela salva: {img.name})", False))
+                    self.log(f"  !! PARADO: {motivo}")
+                    registrar(cod, "erro", motivo)
                     break
                 seguidas = 0
         except Cancelado:
@@ -1273,6 +1290,10 @@ class App:
                 import traceback
                 self.log(f"!! Erro inesperado: {type(e).__name__}: {e}")
                 self.log(traceback.format_exc())
+        try:
+            rot.ao_terminar(resultados, dict(getattr(self, "nomes_exec", {}) or {}), simular, self.log)
+        except Exception as e:      # noqa: BLE001
+            self.log(f"(não consegui gravar o resumo final da rotina: {e})")
         feitas = {r.empresa for r in resultados}
         # memória para continuar: as que não foram feitas (a que parou entra de novo); Agenda não usa
         ok = {r.empresa for r in resultados if not r.texto.startswith("PARADO")}

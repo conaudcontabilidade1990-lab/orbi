@@ -21,6 +21,14 @@ class Rotina:
     usa_pasta_xml = False
     usa_periodo = False           # mostra "Período (dias)" de/até; vem em self.periodo (date, date) ou None         # mostra "Pasta dos XML" na tela; vem em self.pasta_base
 
+    pula_em_erro = False          # True: erro numa empresa só pula ela e segue até o fim (nunca para a rodada)
+
+    def ao_terminar(self, resultados, nomes, simular, log):
+        """Chamado no fim da rodada (mesmo interrompida), com a lista de Resultado."""
+
+    def depois_do_erro(self, t):
+        """Limpeza da tela depois de uma empresa com erro (só quando pula_em_erro)."""
+
     def executar_empresa(self, t, codigo, simular):
         """Executa a rotina para uma empresa e devolve o texto do resultado.
         Para parar com segurança, levante tela.Parar("motivo")."""
