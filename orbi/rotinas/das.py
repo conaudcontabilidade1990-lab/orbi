@@ -295,12 +295,23 @@ class EmitirDas(Rotina):
             # 7) reserva: lê o meio da tela ampliado (o OCR da tela inteira às vezes não pega a caixinha).
             #    Caixa Sim/Não -> tecla Y (o "Yes" tem o Y sublinhado); caixa de aviso -> Enter (OK).
             meio = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
-            if any(k in meio for k in ("nao foi possivel", "erro ao", "falha", "nao digitad", "nao informad",
-                                       "nao encontrad", "obrigatori", "invalid", "nao optante",
-                                       "nao e optante")) and not salvou:
+            # aviso só de OK (ex.: "Outros dados não digitados!"): OK e segue; se a tela DAS ficar parada
+            # depois disso, a empresa é pulada mais abaixo
+            k_ok = next((k for k in ("nao digitad", "nao informad") if k in meio), None)
+            if k_ok and not salvou and meio != ultimo_aviso:
+                i = meio.find(k_ok)
+                t.log(f"  aviso do Domínio: '…{meio[max(0, i - 40):i + 60]}…' — respondo OK")
+                ultimo_aviso = meio
+                t.teclas("enter")
+                t.dormir(2.0)
+                continue
+            k_erro = next((k for k in ("nao foi possivel", "erro ao", "falha", "nao encontrad", "obrigatori",
+                                       "invalid", "nao optante", "nao e optante") if k in meio), None)
+            if k_erro and not salvou:
                 t.foto(f"das_{mes:02d}{ano}_erro")
                 t.teclas("enter")
-                raise Parar(f"O Domínio avisou: '{meio[:160]}'")
+                i = meio.find(k_erro)
+                raise Parar(f"O Domínio avisou: '…{meio[max(0, i - 60):i + 100]}…'")
             if any(k in meio for k in ("deseja", "verifique")) and "hcaptcha" not in meio \
                     and not salvou and "publicar" not in txt and ".pdf" not in meio:
                 guia = any(k in meio for k in PERGUNTA_GUIA) or ("guia" in meio and "salvar" in meio)
@@ -337,7 +348,6 @@ class EmitirDas(Rotina):
                 das_parada = das_parada or time.time()
                 if time.time() - das_parada > 45:
                     t.foto(f"das_{mes:02d}{ano}_parada")
-                    t.teclas("enter")
                     raise Parar(f"A tela DAS ficou parada depois do OK (na tela: '{meio[:160]}').")
             else:
                 das_parada = None
@@ -389,6 +399,12 @@ class EmitirDas(Rotina):
         """Deixa o Domínio limpo para a próxima empresa: responde OK/Não a mensagens que sobraram (nunca Sim)
         e fecha guia, PGDAS e DAS."""
         W, H = t.cfg["resolucao"]
+        for _ in range(2):      # caixa de aviso que sobrou (Esc fecha OK; nunca responde Sim)
+            meio = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
+            if not any(k in meio for k in ("aviso", "atencao", "digitad", "nao foi", "deseja", "erro")):
+                break
+            t.teclas("esc")
+            t.dormir(1.0)
         for _ in range(4):
             pal = t.palavras((0, 0, W, H - 40))
             tit = next(((p[1], p[2]) for p in pal if p[0].strip(":") in AVISOS + ("erro",)), None)
