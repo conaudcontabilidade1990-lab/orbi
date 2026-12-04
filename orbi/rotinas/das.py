@@ -26,6 +26,7 @@ MENU_FEDERAIS = ["darf normal", "darf quotas", "darf crf", "darf cosirf", "darf 
 # a partir do [X] da janela "DAS" (medido em 1366x768)
 D_MES = (-618, 63)
 D_LER_MES = (-642, 53, 64, 22)
+D_TXT_MES = (-642, 51, 50, 26)      # só o texto (sem as setinhas)
 D_PROCURACAO = (-692, 173)
 D_GUIA = (-692, 231)
 D_OK = (-53, 48)
@@ -116,19 +117,25 @@ class EmitirDas(Rotina):
         return xis
 
     def _mes(self, t, xis, ano, mes):
-        alvo = f"{mes:02d}/{ano}"
+        """Preenche Mês/Ano. Devolve True se conseguiu ler de volta; se a leitura falhar, segue e a
+        competência é conferida mais adiante no PGDAS ('Período de Apuração') antes do Yes."""
+        alvo = f"{mes:02d}{ano}"
         lido = ""
         for _ in range(2):
             t.clicar_em(*_r(xis, D_MES), espera=0.2)
             t.teclas("home")
-            t.digitar(f"{mes:02d}{ano}", espera=0.3)
+            t.digitar(alvo, espera=0.3)
             t.teclas("tab")
-            t.dormir(0.5)
-            for fator, binar, borda in ((3, False, 0), (4, True, 10), (5, False, 10)):
-                lido = t.ler(_r(xis, D_LER_MES) + D_LER_MES[2:], fator=fator, binarizar=binar, borda=borda)
-                if re.sub(r"\D", "", lido) == f"{mes:02d}{ano}":
-                    return
-        raise Parar(f"Não consegui preencher a competência {alvo} na tela DAS (lido: '{lido}').")
+            t.dormir(0.6)
+            for reg in (D_TXT_MES, D_LER_MES):
+                for fator, binar, borda, contr in ((3, False, 0, False), (4, True, 10, False),
+                                                   (5, False, 10, False), (3, False, 12, True), (2, False, 6, False)):
+                    lido = t.ler(_r(xis, reg) + reg[2:], fator=fator, binarizar=binar, borda=borda,
+                                 contraste=contr) or lido
+                    if re.sub(r"\D", "", lido) == alvo:
+                        return True
+        t.log(f"  não consegui ler a competência na tela DAS (lido: '{lido}') — confiro no PGDAS antes de gerar")
+        return False
 
     def _radio(self, t, xis, off, nome):
         x, y = _r(xis, off)
@@ -216,6 +223,13 @@ class EmitirDas(Rotina):
 
             # 5) "Dados gerados com sucesso! Deseja salvar as informações e gerar a guia?"
             if all(k in txt for k in PERGUNTA_GUIA) and not respondeu_guia:
+                if not any(re.sub(r"\D", "", p[0]) == f"{mes:02d}{ano}" for p in pal):
+                    t.foto(f"das_{mes:02d}{ano}_periodo")
+                    b = _botao(pal, ("no", "nao"), next(((p[1], p[2]) for p in pal if p[0] == "atencao"), None))
+                    if b:
+                        t.clicar_em(*b, espera=1.5)
+                    raise Parar(f"Não achei o período de apuração {mes:02d}/{ano} no PGDAS — respondi Não e não "
+                                "gerei a guia.")
                 titulo = next(((p[1], p[2]) for p in pal if p[0] == "atencao"), None)
                 if simular:
                     t.foto(f"simulacao_das_{mes:02d}{ano}")

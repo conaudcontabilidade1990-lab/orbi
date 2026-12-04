@@ -57,7 +57,7 @@ class Tela:
     def palavras(self, r):
         return {"aviso": W("atencao empresa com pendencias continuar") + W("ok", 700, 400),
                 "cert": W("certificados selecione um certificado para autenticacao view certificate", 10, 40),
-                "pergunta": W("atencao dados gerados com sucesso! deseja salvar as informacoes e gerar a guia?")
+                "pergunta": W("periodo 11/2026 atencao dados gerados com sucesso! deseja salvar as informacoes e gerar a guia?")
                 + [("yes", 700, 440, 30, 12, 1), ("no", 790, 440, 30, 12, 1)],
                 "guia": W("pgdf57c_tr.pdf publicar anexar fechar", 300, 600),
                 "salvar": W("save as file name: save cancel", 300, 500)}.get(self.estado, [])
