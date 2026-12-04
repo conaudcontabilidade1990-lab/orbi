@@ -37,7 +37,7 @@ V_FECHAR = (-41, 481)
 C_LINHA1 = (60, 122)
 C_OK = (180, 259)
 
-PERGUNTA_GUIA = ("deseja salvar as informacoes", "gerar a guia")
+PERGUNTA_GUIA = ("deseja salvar as informacoes", "gerar a guia", "dados gerados com sucesso")
 AVISOS = ("atencao", "aviso", "advertencia", "informacao", "confirma")
 BOTOES_SIM = ("yes", "sim", "ok")
 
@@ -65,6 +65,24 @@ def _botao(pal, opcoes, perto_de=None):
         return None
     p = sorted(cands, key=lambda p: opcoes.index(p[0].strip(".:")))[0]
     return int(p[1] + p[3] / 2), int(p[2] + p[4] / 2)
+
+
+PALAVRAS_AVISO = ("atencao", "aviso", "advertencia", "informacao", "deseja", "verifique", "prosseguir",
+                  "confirma", "alerta")
+
+
+def _sim_do_dialogo(pal):
+    """Botão Sim/Yes de uma caixa Sim/Não, ou OK de uma caixa de aviso. None se não houver."""
+    pal = [(p[0].strip(".:!?"),) + tuple(p[1:]) for p in pal]
+    for w in pal:
+        if w[0] in ("yes", "sim"):
+            if any(n[0] in ("no", "nao") and abs(n[2] - w[2]) < 12 and 0 < n[1] - w[1] < 260 for n in pal):
+                return int(w[1] + w[3] / 2), int(w[2] + w[4] / 2)
+    for w in pal:
+        if w[0] == "ok":
+            if any(k[0] in PALAVRAS_AVISO and abs(k[1] - w[1]) < 450 and 0 < w[2] - k[2] < 230 for k in pal):
+                return int(w[1] + w[3] / 2), int(w[2] + w[4] / 2)
+    return None
 
 
 def _janela(t, *trechos):
@@ -222,7 +240,7 @@ class EmitirDas(Rotina):
                     continue
 
             # 5) "Dados gerados com sucesso! Deseja salvar as informações e gerar a guia?"
-            if all(k in txt for k in PERGUNTA_GUIA) and not respondeu_guia:
+            if any(k in txt for k in PERGUNTA_GUIA) and not respondeu_guia:
                 if not any(re.sub(r"\D", "", p[0]) == f"{mes:02d}{ano}" for p in pal):
                     t.foto(f"das_{mes:02d}{ano}_periodo")
                     b = _botao(pal, ("no", "nao"), next(((p[1], p[2]) for p in pal if p[0] == "atencao"), None))
@@ -251,14 +269,22 @@ class EmitirDas(Rotina):
                 respondeu_guia = True
                 continue
 
-            # 6) qualquer outra tela de atenção/advertência/aviso: Sim/Yes/OK
-            tit = next(((p[1], p[2]) for p in pal if p[0].strip(":") in AVISOS), None)
-            if tit and not all(k in txt for k in PERGUNTA_GUIA):   # nunca responde a pergunta da guia 2 vezes
-                b = _botao(pal, BOTOES_SIM, tit)
+            # 6) qualquer outra tela de atenção/advertência/aviso: Sim/Yes/OK.
+            #    O título ("Atenção") vem cinza e o OCR nem sempre lê: reconhece pela dupla de botões
+            #    Yes/No (ou Sim/Não) na mesma linha, ou por um OK com texto de aviso logo acima.
+            if not any(k in txt for k in PERGUNTA_GUIA):          # nunca responde a pergunta da guia 2 vezes
+                b = _sim_do_dialogo(pal)
                 if b:
-                    perto = " ".join(p[0] for p in pal if abs(p[1] - tit[0]) < 420 and 0 <= p[2] - tit[1] < 200)
+                    perto = " ".join(p[0] for p in pal if abs(p[1] - b[0]) < 450 and 0 <= b[1] - p[2] < 230)
+                    if simular and any(k in perto for k in ("guia", "salvar", "gerad", "transmit")):
+                        t.foto(f"simulacao_das_{mes:02d}{ano}")
+                        n = _botao(pal, ("no", "nao"))
+                        t.log(f"  SIMULAÇÃO: '{perto[:160]}' — respondo Não e paro aqui")
+                        if n:
+                            t.clicar_em(*n, espera=1.5)
+                        return None
                     if perto != ultimo_aviso:
-                        t.log(f"  aviso do Domínio: '{perto[:160]}' — respondo Sim/OK")
+                        t.log(f"  aviso do Domínio: '{perto[:180]}' — respondo Sim/OK")
                         ultimo_aviso = perto
                     t.clicar_em(*b, espera=2.0)
                     continue

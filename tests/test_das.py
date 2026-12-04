@@ -55,7 +55,8 @@ class Tela:
             self.estado = "salvar"
 
     def palavras(self, r):
-        return {"aviso": W("atencao empresa com pendencias continuar") + W("ok", 700, 400),
+        return {"aviso": W("de acordo com as alteracoes verifique deseja prosseguir com a emissao do das?")
+                + [("yes", 640, 400, 25, 12, 1), ("no", 730, 400, 20, 12, 1)],
                 "cert": W("certificados selecione um certificado para autenticacao view certificate", 10, 40),
                 "pergunta": W("periodo 11/2026 atencao dados gerados com sucesso! deseja salvar as informacoes e gerar a guia?")
                 + [("yes", 700, 440, 30, 12, 1), ("no", 790, 440, 30, 12, 1)],
