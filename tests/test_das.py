@@ -35,7 +35,6 @@ class Tela:
         self.mes = ""
         self.cl = []
         self.digitado = ""
-        self.log = lambda s: print("   ", s)
         self.nome_esperado = "EMPRESA TESTE LTDA"
 
     def clicar_em(self, x, y, espera=None):
@@ -80,8 +79,19 @@ class Tela:
     def ler(self, r, **k):
         return self.mes if r[2] == 64 else ""
 
+    def aguardar(self, f, s, intervalo=0.3):
+        return f()
+
     def escuros_em(self, x, y):
+        if self.estado == "guia" and y == VX[1] + 61:
+            return 81
         return 20 if (x - XIS[0], y - XIS[1]) in self.marc else 0
+
+    def botoes_fechar(self, r):
+        return []
+
+    def log(self, s):
+        print("   ", s)
 
     def aguardar(self, f, s, intervalo=0.3):
         return f()

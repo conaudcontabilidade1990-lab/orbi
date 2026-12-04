@@ -33,6 +33,7 @@ D_OK = (-53, 48)
 # a partir do [X] da janela da guia (visualizador de PDF)
 V_SALVAR = (-106, 61)
 V_FECHAR = (-41, 481)
+V_X_PADRAO = (1085, 128)     # onde o [X] do visualizador fica em 1366x768 (quando não dá para achar)
 # janela "Certificados" (canto superior esquerdo da tela)
 C_LINHA1 = (60, 122)
 C_OK = (180, 259)
@@ -368,10 +369,18 @@ class EmitirDas(Rotina):
         return ("save as" in txt or "salvar como" in txt) and ("file name" in txt or "nome do arquivo" in txt
                                                                or "nome:" in txt)
 
+    def _visualizador(self, t):
+        """[X] da janela da guia (visualizador de PDF): a barra preta do PDF fica logo abaixo do título."""
+        cands = [x for x in t.botoes_fechar("area_janelas") if x[1] > 60] + [V_X_PADRAO]
+        for xis in cands:
+            if t.escuros_em(xis[0] - 300, xis[1] + 61) >= 60 and t.escuros_em(xis[0] - 600, xis[1] + 61) >= 60:
+                return xis
+        return None
+
     def _clicar_salvar(self, t, W, H):
         """Abre a tela de salvar da guia: ícone da setinha (ao lado da impressora) e, se não abrir,
         Ctrl+S com o foco no PDF."""
-        v = _janela(t, "das")
+        v = self._visualizador(t)
         tentativas = []
         if v:
             tentativas.append(("ícone de salvar", lambda: t.clicar_em(*_r(v, V_SALVAR), espera=0.5)))
@@ -386,13 +395,21 @@ class EmitirDas(Rotina):
 
     def _fechar_tudo(self, t):
         W, H = t.cfg["resolucao"]
-        v = _janela(t, "das")
-        if v and "publicar" in t.ler((v[0] - 830, v[1] + 460, 830, 40)):
+        v = self._visualizador(t)
+        if v:
+            t.log("  fechando a guia")
             t.clicar_em(*_r(v, V_FECHAR), espera=1.5)
         pal = t.palavras((W - 260, H - 90, 260, 70))
         f = _botao(pal, ("fechar",))
         if f:
+            t.log("  fechando o PGDAS")
             t.clicar_em(*f, espera=1.5)
+        # a tela DAS (ou outra que sobrou) pelo [X]
+        for _ in range(3):
+            xs = [x for x in t.botoes_fechar("area_janelas")]
+            if not xs:
+                break
+            t.clicar_em(*xs[0], espera=1.2)
         d.fechar_janelas_abertas(t)
 
     def depois_do_erro(self, t):
