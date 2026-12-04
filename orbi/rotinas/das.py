@@ -231,12 +231,14 @@ class EmitirDas(Rotina):
                     t.dormir(1.0)
                 continue
 
-            # 4) a guia aberta: clica no ícone de salvar
-            if "publicar" in txt and "anexar" in txt and not salvou:
-                v = _janela(t, "das")
-                if v:
-                    t.log("  guia aberta — clicando em salvar")
-                    t.clicar_em(*_r(v, V_SALVAR), espera=2.5)
+            # 4) a guia aberta (visualizador de PDF): salva. Os botões Publicar/Anexar são pequenos e o OCR da
+            #    tela inteira nem sempre lê; reconhece também pelo PDF no meio da tela.
+            meio_pdf = ""
+            if not salvou and not ("publicar" in txt and "anexar" in txt):
+                meio_pdf = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
+            if not salvou and (("publicar" in txt and "anexar" in txt) or ".pdf" in meio_pdf
+                               or "documento de arrecadacao" in meio_pdf):
+                if self._clicar_salvar(t, W, H):
                     continue
 
             # 5) "Dados gerados com sucesso! Deseja salvar as informações e gerar a guia?"
@@ -272,7 +274,7 @@ class EmitirDas(Rotina):
             # 6) qualquer outra tela de atenção/advertência/aviso: Sim/Yes/OK.
             #    O título ("Atenção") vem cinza e o OCR nem sempre lê: reconhece pela dupla de botões
             #    Yes/No (ou Sim/Não) na mesma linha, ou por um OK com texto de aviso logo acima.
-            if not any(k in txt for k in PERGUNTA_GUIA):          # nunca responde a pergunta da guia 2 vezes
+            if not any(k in txt for k in PERGUNTA_GUIA) and "captcha" not in txt:   # página do gov.br: não mexe
                 b = _sim_do_dialogo(pal)
                 if b:
                     perto = " ".join(p[0] for p in pal if abs(p[1] - b[0]) < 450 and 0 <= b[1] - p[2] < 230)
@@ -292,8 +294,12 @@ class EmitirDas(Rotina):
             # 7) reserva: lê o meio da tela ampliado (o OCR da tela inteira às vezes não pega a caixinha).
             #    Caixa Sim/Não -> tecla Y (o "Yes" tem o Y sublinhado); caixa de aviso -> Enter (OK).
             meio = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
-            if any(k in meio for k in ("deseja", "verifique", "atencao", "aviso", "advertencia")) \
-                    and not salvou and "publicar" not in txt:
+            if any(k in meio for k in ("nao foi possivel", "erro ao", "falha")) and not salvou:
+                t.foto(f"das_{mes:02d}{ano}_erro")
+                t.teclas("enter")
+                raise Parar(f"O Domínio avisou: '{meio[:160]}'")
+            if any(k in meio for k in ("deseja", "verifique")) and "hcaptcha" not in meio \
+                    and not salvou and "publicar" not in txt and ".pdf" not in meio:
                 guia = any(k in meio for k in PERGUNTA_GUIA) or ("guia" in meio and "salvar" in meio)
                 if guia and respondeu_guia:
                     pass
@@ -332,6 +338,27 @@ class EmitirDas(Rotina):
                 t.foto(f"das_{mes:02d}{ano}_demorou")
                 raise Parar("O PGDAS/guia não terminou em 1 hora. Deixei a tela como está.")
             t.dormir(2.0)
+
+    def _ha_tela_salvar(self, t, W, H):
+        txt = _texto(t.palavras((0, 0, W, H - 40)))
+        return ("save as" in txt or "salvar como" in txt) and ("file name" in txt or "nome do arquivo" in txt
+                                                               or "nome:" in txt)
+
+    def _clicar_salvar(self, t, W, H):
+        """Abre a tela de salvar da guia: ícone da setinha (ao lado da impressora) e, se não abrir,
+        Ctrl+S com o foco no PDF."""
+        v = _janela(t, "das")
+        tentativas = []
+        if v:
+            tentativas.append(("ícone de salvar", lambda: t.clicar_em(*_r(v, V_SALVAR), espera=0.5)))
+        tentativas.append(("Ctrl+S", lambda: (t.clicar_em(W // 2 + 120, H // 2, espera=0.4), t.teclas("ctrl", "s"))))
+        for nome, acao in tentativas:
+            t.log(f"  guia aberta — salvando ({nome})")
+            acao()
+            if t.aguardar(lambda: self._ha_tela_salvar(t, W, H), 10, intervalo=1.0):
+                return True
+        t.foto("das_salvar")
+        return False
 
     def _fechar_tudo(self, t):
         W, H = t.cfg["resolucao"]
