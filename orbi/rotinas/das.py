@@ -180,6 +180,7 @@ class EmitirDas(Rotina):
 
         inicio, aviso = time.time(), 300
         respondeu_guia = salvou = False
+        das_parada = None
         ultimo_aviso = ""
         while True:
             if salvou and arquivo.exists() and (antes is None or arquivo.stat().st_mtime > antes):
@@ -294,7 +295,9 @@ class EmitirDas(Rotina):
             # 7) reserva: lê o meio da tela ampliado (o OCR da tela inteira às vezes não pega a caixinha).
             #    Caixa Sim/Não -> tecla Y (o "Yes" tem o Y sublinhado); caixa de aviso -> Enter (OK).
             meio = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
-            if any(k in meio for k in ("nao foi possivel", "erro ao", "falha")) and not salvou:
+            if any(k in meio for k in ("nao foi possivel", "erro ao", "falha", "nao digitad", "nao informad",
+                                       "nao encontrad", "obrigatori", "invalid", "nao optante",
+                                       "nao e optante")) and not salvou:
                 t.foto(f"das_{mes:02d}{ano}_erro")
                 t.teclas("enter")
                 raise Parar(f"O Domínio avisou: '{meio[:160]}'")
@@ -327,6 +330,17 @@ class EmitirDas(Rotina):
                     t.teclas("y" if ("deseja" in meio or "?" in meio) else "enter")
                     t.dormir(2.0)
                     continue
+
+            # a tela DAS continua na frente, parada, sem carregar o PGDAS: alguma mensagem que não reconheci
+            if ("forma de gerar" in meio or "forma de gerar" in txt) and "carregando" not in meio \
+                    and "aguarde" not in meio and not respondeu_guia:
+                das_parada = das_parada or time.time()
+                if time.time() - das_parada > 45:
+                    t.foto(f"das_{mes:02d}{ano}_parada")
+                    t.teclas("enter")
+                    raise Parar(f"A tela DAS ficou parada depois do OK (na tela: '{meio[:160]}').")
+            else:
+                das_parada = None
 
             passou = time.time() - inicio
             if int(passou) // 20 != int(passou - 2.5) // 20 and passou > 15:
