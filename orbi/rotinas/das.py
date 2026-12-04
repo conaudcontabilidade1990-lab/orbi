@@ -289,7 +289,42 @@ class EmitirDas(Rotina):
                     t.clicar_em(*b, espera=2.0)
                     continue
 
+            # 7) reserva: lê o meio da tela ampliado (o OCR da tela inteira às vezes não pega a caixinha).
+            #    Caixa Sim/Não -> tecla Y (o "Yes" tem o Y sublinhado); caixa de aviso -> Enter (OK).
+            meio = t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
+            if any(k in meio for k in ("deseja", "verifique", "atencao", "aviso", "advertencia")) \
+                    and not salvou and "publicar" not in txt:
+                guia = any(k in meio for k in PERGUNTA_GUIA) or ("guia" in meio and "salvar" in meio)
+                if guia and respondeu_guia:
+                    pass
+                elif guia or (simular and any(k in meio for k in ("salvar", "gerad", "transmit"))):
+                    if not any(re.sub(r"\D", "", w) == f"{mes:02d}{ano}" for w in txt.split()):
+                        t.foto(f"das_{mes:02d}{ano}_periodo")
+                        t.teclas("n")
+                        raise Parar(f"Não achei o período de apuração {mes:02d}/{ano} no PGDAS — respondi Não "
+                                    "e não gerei a guia.")
+                    if simular:
+                        t.foto(f"simulacao_das_{mes:02d}{ano}")
+                        t.log("  SIMULAÇÃO: cheguei na pergunta de salvar e gerar a guia — respondo Não")
+                        t.teclas("n")
+                        t.dormir(1.5)
+                        return None
+                    t.log("  dados gerados — salvando as informações e gerando a guia (Yes)")
+                    t.teclas("y")
+                    t.dormir(2.0)
+                    respondeu_guia = True
+                    continue
+                else:
+                    if meio != ultimo_aviso:
+                        t.log(f"  aviso do Domínio: '{meio[:180]}' — respondo Sim/OK")
+                        ultimo_aviso = meio
+                    t.teclas("y" if ("deseja" in meio or "?" in meio) else "enter")
+                    t.dormir(2.0)
+                    continue
+
             passou = time.time() - inicio
+            if int(passou) // 20 != int(passou - 2.5) // 20 and passou > 15:
+                t.log(f"  (esperando; na tela: '{txt[:150]}' | meio: '{meio[:120]}')")
             if passou >= aviso:
                 t.log(f"  ainda carregando o PGDAS... {int(passou) // 60} min")
                 aviso += 300
