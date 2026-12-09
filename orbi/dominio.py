@@ -41,6 +41,20 @@ def trazer_para_frente(t):
             t.duplo(esq + 300, topo + 12, espera=1.0)
             if t.aguardar(ok, 2):
                 return
+    # último recurso: acha na tela a barra de título "Domínio Escrita Fiscal" (janela restaurada, menor)
+    # e dá duplo clique nela para maximizar
+    W, H = t.cfg["resolucao"]
+    for _ in range(2):
+        pal = t.palavras((0, 0, W, H - 40))
+        for i, p in enumerate(pal[:-1]):
+            if p[0].startswith("dominio") and pal[i + 1][0].startswith("escrita") and p[2] < H // 2:
+                t.log("  o Domínio estava em janela menor — maximizando pela barra de título")
+                t.duplo(int(p[1] + p[3] / 2), int(p[2] + p[4] / 2), espera=1.2)
+                ok = lambda: (lambda x: x if "dominio escrita fiscal" in x else "")(t.ler("titulo_app"))  # noqa: E731
+                if t.aguardar(ok, 3):
+                    t.clicar("titulo_app", espera=0.3)
+                    return
+                break
     raise Parar("Não consegui trazer o Domínio Escrita Fiscal para a frente "
                 f"(título lido: '{t.ler('titulo_app')}').")
 

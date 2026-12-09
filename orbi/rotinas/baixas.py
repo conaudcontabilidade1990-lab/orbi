@@ -103,11 +103,15 @@ class BaixarParcelas(Rotina):
             t.teclas("home")
             t.digitar(data.strftime("%d%m%Y"), espera=0.3)
             t.teclas("tab")                      # sai do campo: o cursor atrapalhava a leitura
-            t.dormir(0.4)
-            for fator, binar in ((3, False), (4, True), (5, False)):
-                lido = t.ler(_r(xis, regiao), fator=fator, binarizar=binar)
-                if data_confere(lido, data):
-                    return
+            t.dormir(0.6)
+            x0, y0, w, h = _r(xis, regiao)
+            # várias leituras: a região original, uma com folga só no texto, contraste e ampliações
+            for reg in ((x0, y0, w, h), (x0 + 2, y0 - 2, w - 6, h + 4), (x0 - 4, y0 - 3, w + 4, h + 6)):
+                for fator, binar, borda, contr in ((3, False, 0, False), (4, True, 10, False), (5, False, 10, False),
+                                                   (3, False, 12, True), (2, False, 6, False)):
+                    lido = t.ler(reg, fator=fator, binarizar=binar, borda=borda, contraste=contr) or lido
+                    if data_confere(lido, data):
+                        return
         raise Parar(f"Não consegui preencher a data {nome} com {alvo} (lido: '{lido}').")
 
     def _marcar(self, t, xis, off, nome):
