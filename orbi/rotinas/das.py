@@ -10,6 +10,7 @@ O arquivo aparecer na pasta é a confirmação de que deu certo.
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 from .. import dominio as d
@@ -48,6 +49,8 @@ def _r(xis, off):
 
 
 def _nome_arquivo(nome):
+    # sem acentos: o caminho é DIGITADO na tela de salvar (colar pelo GraphOn às vezes falha)
+    nome = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode()
     nome = re.sub(r'[\\/:*?"<>|]+', " ", nome or "").strip(" .")
     return re.sub(r"\s+", " ", nome)
 
@@ -198,7 +201,7 @@ class EmitirDas(Rotina):
                 continue
 
             # 2) substituir arquivo que já existe
-            if "already exists" in txt or "ja existe" in txt or "deseja substitui" in txt:
+            if salvou and ("already exists" in txt or "ja existe" in txt or "deseja substitui" in txt):
                 b = _botao(pal, ("yes", "sim"))
                 t.log("  o arquivo já existia — substituindo")
                 if b:
@@ -345,10 +348,13 @@ class EmitirDas(Rotina):
 
             # a tela DAS continua na frente, parada, sem carregar o PGDAS: alguma mensagem que não reconheci
             if ("forma de gerar" in meio or "forma de gerar" in txt) and "carregando" not in meio \
-                    and "aguarde" not in meio and not respondeu_guia:
+                    and "aguarde" not in meio and not salvou:
                 das_parada = das_parada or time.time()
-                if time.time() - das_parada > 45:
+                if time.time() - das_parada > (60 if respondeu_guia else 45):
                     t.foto(f"das_{mes:02d}{ano}_parada")
+                    if respondeu_guia:
+                        raise Parar("Depois do Yes a guia não abriu: o Domínio voltou para a tela DAS. "
+                                    "Confira no PGDAS se a declaração foi transmitida.")
                     raise Parar(f"A tela DAS ficou parada depois do OK (na tela: '{meio[:160]}').")
             else:
                 das_parada = None

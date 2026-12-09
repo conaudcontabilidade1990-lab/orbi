@@ -50,7 +50,7 @@ def valor(txt):
 
 def data_confere(txt, data):
     """O OCR às vezes lê a barra '/' como 1, l ou |: aceita '01110/2026' para 01/10/2026."""
-    sep = r"[/1l|i!\\]"
+    sep = r"[/1l|i!\\'´`.,:\-]?"
     padrao = rf"{data:%d}{sep}{data:%m}{sep}{data:%Y}"
     return re.search(padrao, (txt or "").replace(" ", "")) is not None
 
@@ -87,7 +87,14 @@ class BaixarParcelas(Rotina):
         W, H = t.cfg["resolucao"]
         toda = (0, 0, W, H - 40)
         t.clicar("menu_movimentos", espera=0.6)
-        xb, _ = imp._item(t, "baixas", MENU_MOVIMENTOS, toda, "Baixas")
+        try:
+            xb, _ = imp._item(t, "baixas", MENU_MOVIMENTOS, toda, "Baixas")
+        except Parar:
+            # o 1º clique às vezes só ativa a janela (GraphOn) e o menu não abre: tenta mais uma vez
+            t.log("  o menu Movimentos não abriu — tentando de novo")
+            t.dormir(1.0)
+            t.clicar("menu_movimentos", espera=0.8)
+            xb, _ = imp._item(t, "baixas", MENU_MOVIMENTOS, toda, "Baixas")
         imp._item(t, self.item, MENU_BAIXAS + MENU_MOVIMENTOS, (xb + 150, 0, W - xb - 150, H - 40),
                   self.item.capitalize())
         xis = t.aguardar(lambda: _janela_lista(t), 10, intervalo=0.4)
