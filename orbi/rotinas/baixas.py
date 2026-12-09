@@ -7,6 +7,7 @@ A data de pagamento de cada parcela fica a do vencimento (não usa 'Alterar a da
 import calendar
 import datetime as dt
 import re
+import time
 
 from .. import dominio as d
 from .. import importacao as imp
@@ -133,7 +134,27 @@ class BaixarParcelas(Rotina):
             d.fechar_janelas_abertas(t)
 
     def _totais(self, t, bx):
-        return valor(t.ler(_r(bx, B_DEBITO))), valor(t.ler(_r(bx, B_CREDITO)))
+        """Total de débito e de crédito. Tenta várias leituras (o OCR às vezes não lê nada no 1º jeito)."""
+        res, brutos = [], []
+        for off in (B_DEBITO, B_CREDITO):
+            x, y, w, h = _r(bx, off)
+            v, bruto = None, ""
+            for reg in ((x, y, w, h), (x - 6, y - 3, w + 12, h + 6), (x + 20, y - 2, w - 20, h + 4)):
+                for fator, binar, borda, contr in ((None, False, 0, False), (3, False, 8, False),
+                                                   (4, True, 10, False), (3, False, 12, True)):
+                    k = dict(binarizar=binar, borda=borda, contraste=contr)
+                    if fator:
+                        k["fator"] = fator
+                    bruto = t.ler(reg, **k) or bruto
+                    v = valor(bruto)
+                    if v is not None:
+                        break
+                if v is not None:
+                    break
+            res.append(v)
+            brutos.append(bruto)
+        self._ultimo_bruto = brutos
+        return res[0], res[1]
 
     # ---- por empresa ----
     def executar_empresa(self, t, codigo, simular):
@@ -151,11 +172,15 @@ class BaixarParcelas(Rotina):
         self._marcar(t, xis, L_RADIO_ABERTA, "Aberta/parcial")
         t.clicar_em(*_r(xis, L_BUSCAR), espera=0.8)
 
+        W, H = t.cfg["resolucao"]
+
         def busca():
-            if "nao foram encontrados" in t.ler("mensagem"):
+            if "nao foram encontrados" in t.ler("mensagem") or \
+                    "nao foram encontrados" in t.ler((W // 2 - 300, H // 2 - 150, 600, 300)):
                 return "vazio"
             return "lista" if "selecionar" in t.ler(_r(xis, L_LER_BUSCAR)) else None
-        r = t.aguardar(busca, t.T["busca"], intervalo=0.5)
+        # empresa grande demora a buscar: espera até 5 min (o tempo da configuração é o mínimo)
+        r = t.aguardar(busca, max(t.T["busca"], 300), intervalo=1.0)
         if r == "vazio":
             t.teclas("enter")
             t.dormir(0.6)
@@ -217,20 +242,37 @@ class BaixarParcelas(Rotina):
             self._fechar_lista(t, xis)
             if simular:
                 return f"SIMULAÇÃO — débito {deb} / crédito {cred}; cancelado, nada gravado"
-            t.aviso(f"débito {deb} ≠ crédito {cred}: não gravei")
+            t.aviso(f"débito {deb} ≠ crédito {cred}: não gravei (lido: {getattr(self, '_ultimo_bruto', '')})")
             return f"NÃO gravado — débito {deb} e crédito {cred} diferentes ou zerados; cancelei e pulei"
 
         t.log(f"  totais iguais e parados há {estavel_s} s (débito = crédito = {deb:.2f}) — gravando")
         t.clicar_em(*_r(bx, B_GRAVAR), espera=1.0)
 
-        def gravou():
-            m = t.ler("mensagem")
-            return m if ("lancamento" in m and any(k in m for k in ("realizad", "gravad", "sucesso"))) else None
-        if not t.aguardar(gravou, 1800, intervalo=1.0):
-            raise Parar("Não vi a mensagem de lançamentos realizados/gravados depois do Gravar "
-                        f"(último aviso lido: '{t.ler('mensagem')[:120]}'). Não cliquei em mais nada.")
-        t.teclas("enter")
-        t.dormir(1.0)
+        W, H = t.cfg["resolucao"]
+        inicio, aviso, sumiu = time.time(), 300, 0
+        while True:
+            m = t.ler("mensagem") + " | " + t.ler((W // 2 - 320, H // 2 - 170, 640, 340), fator=2)
+            if ("lancamento" in m or "baixa" in m) and any(k in m for k in ("realizad", "gravad", "sucesso")):
+                t.log("  Domínio confirmou a gravação")
+                t.teclas("enter")
+                t.dormir(1.0)
+                break
+            # sem mensagem, mas a tela 'Baixa de Parcelas' fechou e o Domínio não está trabalhando
+            if not imp._janela(t, "baixa de") and not t.ocupado():
+                sumiu += 1
+                if sumiu >= 3:
+                    t.log("  a tela 'Baixa de Parcelas' fechou sem mensagem — considero gravado")
+                    break
+            else:
+                sumiu = 0
+            passou = time.time() - inicio
+            if passou >= aviso:
+                t.log(f"  ainda gravando... {int(passou) // 60} min (na tela: '{m[:120]}')")
+                aviso += 300
+            if passou >= 3 * 3600:
+                raise Parar("Não vi a mensagem de lançamentos realizados/gravados em 3 horas depois do Gravar. "
+                            "Não cliquei em mais nada.")
+            t.dormir(2.0)
         if imp._janela(t, "baixa de"):
             raise Parar("Depois de gravar, a tela 'Baixa de Parcelas' continuou aberta. Parei para conferir.")
         self._fechar_lista(t, xis)
