@@ -154,6 +154,12 @@ class BaixarParcelas(Rotina):
             res.append(v)
             brutos.append(bruto)
         self._ultimo_bruto = brutos
+        # o OCR às vezes perde a vírgula ('15312' para 153,12): se os dígitos batem com o outro total, vale
+        so = lambda x: re.sub(r"\D", "", x or "")  # noqa: E731
+        for a, b in ((0, 1), (1, 0)):
+            if res[a] is None and res[b] is not None and so(brutos[a]) and \
+                    so(brutos[a]).lstrip("0") == so(f"{res[b]:.2f}").lstrip("0"):
+                res[a] = res[b]
         return res[0], res[1]
 
     # ---- por empresa ----
