@@ -74,7 +74,8 @@ def codigo_no_canto(txt):
 def nome_confere(lido, esperado):
     """O apelido do canto ('maria silva') bate com o nome do cadastro ('MARIA JOSE DA SILVA')?"""
     def palavras(x):
-        return {w for w in re.sub(r"[^a-z0-9 ]", " ", norm_txt(x)).split() if len(w) >= 3
+        x = re.sub(r"['´`’]", "", norm_txt(x))          # "it's" -> "its"
+        return {w for w in re.sub(r"[^a-z0-9 ]", " ", x).split() if len(w) >= 3
                 and w not in ("ltda", "me", "eireli", "epp", "comercio", "servicos", "industria")}
     a, b = palavras(lido), palavras(esperado)
     return len(a) >= 1 and len(a & b) >= min(2, len(a))
@@ -92,11 +93,29 @@ def empresa_ativa_e(t, codigo):
     linha = t.ler("empresa_ativa")
     if padrao.search(linha) or codigo_no_canto(linha) == codigo:
         return True
+    lidos = [codigo_no_canto(linha)]
     for fator in (4, 6):  # só o código, em preto e branco (lê bem números isolados)
         txt = t.ler("empresa_codigo", fator=fator, binarizar=True, borda=12)
         if padrao.search(txt) or codigo_no_canto(txt) == codigo:
             return True
+        lidos.append(codigo_no_canto(txt))
+    # o OCR troca dígitos parecidos (8↔3, 6↔5, 0↔8…): vale se o código lido é "parecido" E o nome do canto
+    # bate com o nome da empresa esperada
+    nome = getattr(t, "nome_esperado", "")
+    if nome and any(_parecido(c, codigo) for c in lidos if c) and nome_confere(linha.split(" - ")[0], nome):
+        t.log(f"  empresa {codigo}: código lido como {[c for c in lidos if c]}, mas o nome confere")
+        return True
     return False
+
+
+_PARECIDOS = {frozenset(p) for p in ("83", "86", "80", "89", "56", "17", "38", "08", "69", "35")}
+
+
+def _parecido(lido, codigo):
+    if len(lido) != len(codigo):
+        return False
+    dif = [(a, b) for a, b in zip(lido, codigo) if a != b]
+    return len(dif) == 1 and frozenset(dif[0]) in _PARECIDOS
 
 
 def fechar_janelas_abertas(t):
