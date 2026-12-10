@@ -171,6 +171,12 @@ class BaixarParcelas(Rotina):
     def baixar(self, t, codigo, simular):
         """A baixa em si, com a empresa já ativa."""
         ini, fim = self.periodo or periodo_da_competencia(self.competencia)
+        hoje = dt.date.today()
+        if fim > hoje:          # o Domínio não aceita data futura no período (volta a data anterior)
+            t.log(f"  data final {fim:%d/%m/%Y} é futura — uso hoje ({hoje:%d/%m/%Y})")
+            fim = hoje
+        if ini > fim:
+            return f"período começa no futuro ({ini:%d/%m/%Y}) — nada a baixar"
         xis = self._abrir(t)
         self._marcar(t, xis, L_RADIO_PERIODO, self.radio_periodo)
         self._data(t, xis, L_DATA_INI, L_LER_INI, ini, "inicial")
