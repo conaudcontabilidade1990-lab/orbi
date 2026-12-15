@@ -94,8 +94,10 @@ def empresa_ativa_e(t, codigo):
     if padrao.search(linha) or codigo_no_canto(linha) == codigo:
         return True
     lidos = [codigo_no_canto(linha)]
-    for fator in (4, 6):  # só o código, em preto e branco (lê bem números isolados)
-        txt = t.ler("empresa_codigo", fator=fator, binarizar=True, borda=12)
+    # só o código: preto e branco (lê bem números isolados), sem binarizar e com contraste (temas claros)
+    for k in (dict(fator=4, binarizar=True, borda=12), dict(fator=6, binarizar=True, borda=12),
+              dict(fator=3, borda=10), dict(fator=4, contraste=True, borda=12)):
+        txt = t.ler("empresa_codigo", **k)
         if padrao.search(txt) or codigo_no_canto(txt) == codigo:
             return True
         lidos.append(codigo_no_canto(txt))

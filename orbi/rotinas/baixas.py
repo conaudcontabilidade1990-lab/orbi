@@ -31,7 +31,7 @@ L_BUSCAR, L_LER_BUSCAR = (-187, 462), (-213, 452, 70, 20)
 L_TODOS, L_PAGAR, L_FECHAR = (-804, 462), (-55, 47), (-55, 111)
 # a partir do [X] da janela "Baixa de Parcelas"
 B_GERAR, B_GRAVAR, B_CANCELAR = (-168, 492), (-45, 47), (-45, 79)
-B_DEBITO, B_CREDITO = (-552, 431, 115, 19), (-272, 431, 105, 19)
+B_DEBITO, B_CREDITO = (-552, 431, 125, 19), (-272, 431, 115, 19)   # o valor encosta na borda direita
 
 
 def _r(xis, off):
@@ -240,10 +240,14 @@ class BaixarParcelas(Rotina):
             deb, cred = atual
             pronto = deb is not None and cred is not None and deb == cred and deb > 0
             # pronto: débito = crédito estável; zerado/diferente: só desiste depois da 'paciencia' sem mudar nada
-            if (pronto and iguais * 2 >= estavel_s) or (iguais * 2 >= paciencia):
+            # sem conseguir ler os totais, não desiste (cancelar com o Domínio gerando atrapalha tudo):
+            # segue esperando até o limite
+            lidos = deb is not None and cred is not None
+            if (pronto and iguais * 2 >= estavel_s) or (lidos and iguais * 2 >= paciencia):
                 break
             if esperado % 300 == 0:
-                t.log(f"  ainda gerando... {esperado // 60} min")
+                extra = "" if lidos else f" (ainda não consegui ler os totais: {getattr(self, '_ultimo_bruto', '')})"
+                t.log(f"  ainda gerando... {esperado // 60} min{extra}")
         deb, cred = ultimo or (None, None)
         ok = deb is not None and cred is not None and deb == cred and deb > 0
         if simular or not ok:
