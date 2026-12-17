@@ -160,6 +160,23 @@ class BaixarParcelas(Rotina):
             if res[a] is None and res[b] is not None and so(brutos[a]) and \
                     so(brutos[a]).lstrip("0") == so(f"{res[b]:.2f}").lstrip("0"):
                 res[a] = res[b]
+        # os dois sem vírgula ('9021' e '9021'): os mesmos dígitos -> o mesmo valor (centavos no fim)
+        if res[0] is None and res[1] is None and so(brutos[0]) and so(brutos[0]) == so(brutos[1]) \
+                and len(so(brutos[0])) >= 3:
+            res[0] = res[1] = int(so(brutos[0])) / 100
+        # reserva: lê a linha inteira dos totais ("Total de débito: 1,44 ... Total de crédito: 1,44")
+        if res[0] is None or res[1] is None:
+            x, y, _, _ = _r(bx, B_DEBITO)
+            for k in (dict(fator=3, borda=8), dict(fator=3, contraste=True, borda=10)):
+                linha = t.ler((x - 140, y - 3, 560, 25), **k)
+                m = re.search(r"debito\W*([\d.,]+).*credito\W*([\d.,]+)", linha)
+                if m:
+                    d2, c2 = valor(m.group(1)), valor(m.group(2))
+                    res[0] = res[0] if res[0] is not None else d2
+                    res[1] = res[1] if res[1] is not None else c2
+                    brutos.append(linha)
+                    if res[0] is not None and res[1] is not None:
+                        break
         return res[0], res[1]
 
     # ---- por empresa ----

@@ -136,6 +136,7 @@ def fechar_janelas_abertas(t):
     def sumiu(x, y):
         return lambda: not any(abs(bx - x) < 8 and abs(by - y) < 8 for bx, by in t.botoes_fechar("area_janelas"))
 
+    cancelou = set()
     for _ in range(10):
         botoes = t.botoes_fechar("area_janelas")
         if not botoes:
@@ -154,6 +155,14 @@ def fechar_janelas_abertas(t):
         if fechou:
             continue
         aviso = t.ler("mensagem")
+        # a tela 'Baixa de Parcelas' (sobra de uma rodada interrompida) não fecha pelo X: usa o Cancelar dela
+        x, y = botoes[0]
+        if (x, y) not in cancelou and ("baixa de" in nome or "lancamentos contabeis" in aviso):
+            cancelou.add((x, y))
+            t.log("  é a tela 'Baixa de Parcelas' que ficou aberta: clicando em Cancelar (nada é gravado)")
+            t.clicar_em(x - 45, y + 79, espera=1.0)
+            t.aguardar(sumiu(x, y), 10, intervalo=0.5)
+            continue
         raise Parar(f"A janela '{nome[:60]}' não fechou" + (f" (o Domínio perguntou: '{aviso[:120]}')" if aviso else "")
                     + ". Não respondi nada; feche-a e rode de novo.")
     raise Parar("Há janelas demais abertas no Domínio. Feche-as e rode de novo.")
@@ -203,6 +212,11 @@ def trocar_empresa(t, codigo, _tentativa=1):
             if _tentativa > 1:
                 raise Parar("O Domínio continua pedindo para fechar todas as janelas antes de trocar de empresa.")
             t.log("  o Domínio pediu para fechar as janelas abertas; fechando e tentando de novo")
+            return trocar_empresa(t, codigo, _tentativa + 1)
+        if _tentativa == 1:
+            t.log("  a janela Troca de empresas não abriu; fechando o que estiver aberto e tentando de novo")
+            t.teclas("esc")
+            t.dormir(1.0)
             return trocar_empresa(t, codigo, _tentativa + 1)
         raise Parar("A janela Troca de empresas não abriu.")
     t.clicar("troca_por_codigo")          # a busca pode estar em "Apelido"
