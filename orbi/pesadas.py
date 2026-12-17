@@ -2,6 +2,7 @@
 no servidor (Z:\\Orbi\\pesadas.json), para os 4 computadores já começarem por trimestres.
 Sem servidor, guarda neste computador."""
 import json
+import time
 from pathlib import Path
 
 from . import central
@@ -35,3 +36,14 @@ def marcar(chave):
         arq.write_text(json.dumps(sorted(dados), ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
+
+
+_cache = (0.0, set())
+
+
+def codigos():
+    """Códigos de empresa com alguma baixa marcada como pesada (lido no máximo a cada 60 s)."""
+    global _cache
+    if time.time() - _cache[0] > 60:
+        _cache = (time.time(), {c.split(":")[0] for c in _ler()})
+    return _cache[1]

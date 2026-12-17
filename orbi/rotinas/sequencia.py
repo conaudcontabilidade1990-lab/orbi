@@ -3,8 +3,9 @@
 As etapas são marcadas na tela Executar (e guardadas no agendamento, quando agendada). A ordem é sempre
 a do fechamento: importar XML → gerar parcelas → baixar parcelas → regerar lançamentos → emitir DAS.
 - Empresa que não pode ser acessada (Pular): pula a empresa inteira.
-- Erro numa etapa (Parar): para a rodada, como nas rotinas sozinhas — exceto o DAS, que só anota a empresa
-  como não emitida e segue (igual à rotina do DAS).
+- Erro numa etapa (Parar): pula o resto daquela empresa e segue para a próxima — o DAS só anota a empresa
+  como não emitida e continua (igual à rotina do DAS).
+- ao_etapa(codigo, etapa, estado, texto): avisa a tela de cada etapa (linha do tempo e Visão do mês).
 """
 from .. import dominio as d
 from ..tela import Parar, Pular
@@ -27,6 +28,7 @@ class Sequencia(Rotina):
         self.competencia = None
         self.periodo = None
         self.pasta_base = ""
+        self.ao_etapa = None
 
     # ---- etapas escolhidas ----
     def definir_passos(self, ids):
@@ -38,10 +40,8 @@ class Sequencia(Rotina):
 
     @property
     def descricao(self):
-        nomes = " → ".join(ROTULOS[p] for p in self.passos) or "nenhuma etapa"
-        return ("Roda, na mesma empresa e em ordem, as etapas marcadas abaixo (trocando de empresa uma vez): "
-                f"{nomes}. Erro numa etapa para a rodada (o DAS só anota a empresa como não emitida). "
-                "Em simulação, cada etapa faz a sua simulação.")
+        return ("Roda as etapas marcadas na mesma empresa, em ordem, antes de passar para a próxima. "
+                "Erro numa etapa pula o resto daquela empresa e segue.")
 
     # o que a tela precisa pedir depende das etapas
     @property
@@ -71,10 +71,19 @@ class Sequencia(Rotina):
         if r.usa_pasta_xml:
             r.pasta_base = self.pasta_base
 
+    def _avisar(self, codigo, etapa, estado, texto=""):
+        if self.ao_etapa:
+            try:
+                self.ao_etapa(codigo, etapa, estado, texto)
+            except Exception:       # noqa: BLE001 — a tela nunca atrapalha a rotina
+                pass
+
     def executar_empresa(self, t, codigo, simular):
         self._das_falhas = getattr(self, "_das_falhas", [])
         partes = []
         for r in self.etapas():
+            self._avisar(codigo, r.id, "rodando")
+            avisos_antes = len(getattr(t, "avisos", []) or [])
             self._preparar(r)
             rotulo = ROTULOS.get(r.id, r.nome)
             t.log(f"  ▸ {rotulo}")
@@ -84,6 +93,7 @@ class Sequencia(Rotina):
                 res = r.executar_empresa(t, codigo, simular)
             except Parar as e:
                 if r.id != "emitir_das" or isinstance(e, Pular):
+                    self._avisar(codigo, r.id, "erro", str(e))
                     raise
                 t.foto(f"das_{codigo}")
                 try:
@@ -92,6 +102,12 @@ class Sequencia(Rotina):
                     pass
                 self._das_falhas.append(Resultado(codigo, f"NÃO FEITA: {e}", False))
                 res = f"NÃO emitido — {e}"
+                if isinstance(getattr(t, "avisos", None), list):
+                    t.avisos.append(f"DAS não emitido: {e}")
+                self._avisar(codigo, r.id, "erro", str(e))
+            else:
+                novos = len(getattr(t, "avisos", []) or []) > avisos_antes
+                self._avisar(codigo, r.id, "advertencia" if novos else "sucesso", str(res))
             t.log(f"    {rotulo}: {res}")
             partes.append(f"{rotulo}: {res}")
         return " · ".join(partes)

@@ -29,6 +29,8 @@ from .borda import Borda
 from .graficos import COR, Anel, Barras, contar, cor
 from .rotinas import ROTINAS, Resultado
 from .tela import Cancelado, Parar, Pular, Tela
+from .tela_executar import ExecutarMixin
+from . import comandos, historico_mes
 
 ctk.set_window_scaling(1.0)   # o app já é "DPI aware"; sem escala extra do CustomTkinter
 ctk.set_widget_scaling(1.0)
@@ -50,7 +52,7 @@ STATUS_ROTULO = {"sucesso": "Sucesso", "advertencia": "Advertências", "erro": "
 STATUS_ICONE = {"sucesso": "✓", "advertencia": "!", "erro": "✕"}
 
 
-class App:
+class App(ExecutarMixin):
     def __init__(self, root):
         self.root = root
         self.cfg = cfgmod.carregar()
@@ -65,6 +67,7 @@ class App:
         self.empresas, self.empresas_quando = portal.empresas_guardadas()
         self.selecoes, self.selecoes_erro = [], ""
         self.pag_emp = None
+        self.pag_mes = None
         self.computadores, self.agendamentos, self.agenda_erro = [], [], ""
         self.pag_ag = None
         self.ja_feitos = {}            # {id do agendamento: horário já executado/tentado aqui}
@@ -291,7 +294,8 @@ class App:
                      text_color=COR["suave"], justify="left").pack(anchor="w")
 
         self.nav = {}
-        itens = [("executar", "▶   Executar"), ("empresas", "▤   Empresas"), ("agenda", "◷   Agenda"),
+        itens = [("executar", "▶   Executar"), ("mes", "▥   Visão do mês"), ("empresas", "▤   Empresas"),
+                 ("agenda", "◷   Agenda"),
                  ("painel", "▦   Painel"), ("computadores", "▣   Computadores")]
         if self.usuario.admin:
             itens.append(("calibrar", "⚙   Calibrar"))
@@ -343,6 +347,9 @@ class App:
             self._atualizar_painel()
         if chave == "computadores":
             self._atualizar_computadores()
+        if chave == "mes" and self.pag_mes:
+            self.pag_mes.atualizar_selecoes()
+            self.pag_mes.carregar()
         self._deslizar(pg, 0)
 
     def _deslizar(self, pg, i, passos=12):
@@ -360,179 +367,6 @@ class App:
         ctk.CTkLabel(master, text=sub, font=fonte(13), text_color=COR["suave"], anchor="w").pack(fill="x", pady=(0, 14))
 
     # ------------------------------ página Executar ------------------------------
-    def _pagina_executar(self):
-        pg = ctk.CTkFrame(self.conteudo, fg_color="transparent")
-        corpo = ctk.CTkFrame(pg, fg_color="transparent")
-        corpo.pack(fill="both", expand=True, padx=26, pady=(22, 6))
-        self._titulo(corpo, "Executar rotina", "Escolha o departamento, a rotina e as empresas.")
-        if not self.rotinas:
-            ctk.CTkLabel(corpo, text="Seu usuário não tem acesso, no portal, a nenhum departamento com rotinas "
-                         "no Orbi. Peça a um administrador para liberar o departamento.",
-                         font=fonte(13), text_color=COR["texto"], wraplength=600, justify="left").pack(anchor="w")
-            return pg
-
-        linha = ctk.CTkFrame(corpo, fg_color="transparent")
-        linha.pack(fill="both", expand=True)
-        dir_ = self._cartao(linha, width=250)
-        dir_.pack(side="right", fill="y")
-        dir_.pack_propagate(False)
-        esq = self._cartao(linha)
-        esq.pack(side="left", fill="both", expand=True, padx=(0, 12))
-
-        f = ctk.CTkFrame(esq, fg_color="transparent")
-        f.pack(fill="both", expand=True, padx=20, pady=18)
-        deps = [d for d in conta.DEPARTAMENTOS if any(r.departamento == d for r in self.rotinas)]
-        ultima = next((r for r in self.rotinas if r.id == self.cfg.get("ultima_rotina")), self.rotinas[0])
-
-        def rotulo(txt):
-            ctk.CTkLabel(f, text=txt, font=fonte(12, "bold"), text_color=COR["suave"], anchor="w").pack(fill="x")
-
-        rotulo("DEPARTAMENTO")
-        self.var_dep = tk.StringVar(value=conta.DEPARTAMENTOS[ultima.departamento])
-        self.om_dep = ctk.CTkOptionMenu(f, variable=self.var_dep, values=[conta.DEPARTAMENTOS[d] for d in deps],
-                                        command=lambda v: self._filtrar_rotinas(), height=38, corner_radius=10,
-                                        font=fonte(13), dropdown_font=fonte(13), dynamic_resizing=False,
-                                        fg_color=COR["azul"], button_color=COR["azul_hover"])
-        self.om_dep.pack(fill="x", pady=(4, 12))
-        rotulo("ROTINA")
-        self.var_rotina = tk.StringVar(value=ultima.nome)
-        self.om_rot = ctk.CTkOptionMenu(f, variable=self.var_rotina, values=[ultima.nome],
-                                        command=lambda v: self._descricao(), height=38, corner_radius=10,
-                                        font=fonte(13), dropdown_font=fonte(13), dynamic_resizing=False,
-                                        fg_color=COR["azul"], button_color=COR["azul_hover"])
-        self.om_rot.pack(fill="x", pady=(4, 4))
-        self.lbl_desc = ctk.CTkLabel(f, text="", font=fonte(12), text_color=COR["suave"], anchor="w",
-                                     justify="left", wraplength=520)
-        self.lbl_desc.pack(fill="x", pady=(2, 12))
-        f.bind("<Configure>", lambda e: self.lbl_desc.configure(wraplength=max(200, e.width - 10)))
-        cab = ctk.CTkFrame(f, fg_color="transparent")
-        cab.pack(fill="x")
-        ctk.CTkLabel(cab, text="EMPRESAS", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
-        self.var_fonte = tk.StringVar(value=self.cfg.get("fonte_empresas", "Códigos"))
-        ctk.CTkSegmentedButton(cab, values=["Códigos", "Seleção salva"], variable=self.var_fonte, height=28,
-                               font=fonte(11), selected_color=COR["azul"], selected_hover_color=COR["azul_hover"],
-                               command=lambda v: self._mostrar_fonte()).pack(side="right")
-        self.box_fonte = ctk.CTkFrame(f, fg_color="transparent")
-        self.box_fonte.pack(fill="x", pady=(4, 2))
-        self.txt_emp = ctk.CTkTextbox(self.box_fonte, height=58, corner_radius=10, font=("Consolas", 13), border_width=1,
-                                      border_color=COR["borda"], fg_color=COR["caixa"], text_color=COR["texto"])
-        self.txt_emp.insert("1.0", self.cfg.get("ultimas_empresas", ""))
-        self.txt_emp.bind("<KeyRelease>", lambda e: self._resumo_empresas())
-        self.var_sel = tk.StringVar(value=self.cfg.get("ultima_selecao", ""))
-        self.om_sel = ctk.CTkOptionMenu(self.box_fonte, variable=self.var_sel, values=["(nenhuma seleção salva)"],
-                                        command=lambda v: self._resumo_empresas(), height=38, corner_radius=10,
-                                        font=fonte(13), dropdown_font=fonte(13), dynamic_resizing=False,
-                                        fg_color=COR["caixa"], text_color=COR["texto"], button_color=COR["borda"],
-                                        button_hover_color=COR["trilho"])
-        self.lbl_emp = ctk.CTkLabel(f, text="", font=fonte(11), text_color=COR["suave"], anchor="w",
-                                    justify="left", wraplength=520)
-        self.lbl_emp.pack(fill="x", pady=(0, 8))
-
-        self.fr_comp = ctk.CTkFrame(f, fg_color="transparent")
-        self.fr_comp.pack(fill="x", pady=(0, 10))
-        ctk.CTkLabel(self.fr_comp, text="COMPETÊNCIA", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
-        ini, fim = self._competencia_padrao()
-        self.var_comp_ini = tk.StringVar(value=self.cfg.get("comp_ini") or ini)
-        self.var_comp_fim = tk.StringVar(value=self.cfg.get("comp_fim") or fim)
-        self.ent_comp = []
-        for rot_txt, var in (("de", self.var_comp_ini), ("até", self.var_comp_fim)):
-            ctk.CTkLabel(self.fr_comp, text=rot_txt, font=fonte(12), text_color=COR["texto"]).pack(side="left", padx=(12, 4))
-            en = ctk.CTkEntry(self.fr_comp, textvariable=var, width=86, height=32, corner_radius=8, font=fonte(13),
-                              fg_color=COR["caixa"], border_color=COR["borda"], placeholder_text="MM/AAAA")
-            en.pack(side="left")
-            self.ent_comp.append(en)
-        self.lbl_comp = ctk.CTkLabel(self.fr_comp, text="", font=fonte(11), text_color=COR["suave"])
-        self.lbl_comp.pack(side="left", padx=10)
-
-        self.fr_pasta = ctk.CTkFrame(f, fg_color="transparent")
-        ctk.CTkLabel(self.fr_pasta, text="PASTA DOS XML", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
-        self.var_pasta_xml = tk.StringVar(value=self.cfg.get("pasta_xml") or self._pasta_xml_padrao())
-        ctk.CTkEntry(self.fr_pasta, textvariable=self.var_pasta_xml, height=32, corner_radius=8, font=fonte(12),
-                     fg_color=COR["caixa"], border_color=COR["borda"]).pack(side="left", fill="x", expand=True, padx=(12, 6))
-        ctk.CTkButton(self.fr_pasta, text="…", width=36, height=32, corner_radius=8, fg_color=COR["borda"],
-                      hover_color=COR["trilho"], text_color=COR["texto"], command=self._escolher_pasta_xml).pack(side="left")
-
-        self.fr_passos = ctk.CTkFrame(f, fg_color="transparent")
-        ctk.CTkLabel(self.fr_passos, text="ETAPAS", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
-        from .rotinas.sequencia import ORDEM, ROTULOS
-        marcados = set(self.cfg.get("sequencia_passos") or ORDEM)
-        self.var_passos = {}
-        for pid in ORDEM:
-            v = tk.BooleanVar(value=pid in marcados)
-            self.var_passos[pid] = v
-            ctk.CTkCheckBox(self.fr_passos, text=ROTULOS[pid], variable=v, font=fonte(12), text_color=COR["texto"],
-                            checkbox_width=18, checkbox_height=18, command=self._passos_mudaram
-                            ).pack(side="left", padx=(12, 0))
-
-        self.fr_periodo = ctk.CTkFrame(f, fg_color="transparent")
-        ctk.CTkLabel(self.fr_periodo, text="PERÍODO", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
-        hoje = dt.date.today()
-        ini_padrao = (hoje.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
-        fim_padrao = hoje.replace(day=1) - dt.timedelta(days=1)
-        self.var_per_ini = tk.StringVar(value=self.cfg.get("periodo_ini") or ini_padrao.strftime("%d/%m/%Y"))
-        self.var_per_fim = tk.StringVar(value=self.cfg.get("periodo_fim") or fim_padrao.strftime("%d/%m/%Y"))
-        for txt, var in (("de", self.var_per_ini), ("até", self.var_per_fim)):
-            ctk.CTkLabel(self.fr_periodo, text=txt, font=fonte(12), text_color=COR["suave"]).pack(side="left", padx=(12, 6))
-            ctk.CTkEntry(self.fr_periodo, textvariable=var, width=110, height=32, corner_radius=8, font=fonte(12),
-                         fg_color=COR["caixa"], border_color=COR["borda"]).pack(side="left")
-        ctk.CTkLabel(self.fr_periodo, text="dd/mm/aaaa", font=fonte(11), text_color=COR["suave"]).pack(side="left", padx=10)
-        self._acoes_antes = None
-
-        self.fr_retomar = ctk.CTkFrame(f, fg_color=COR["caixa"], corner_radius=10, border_width=1,
-                                       border_color=COR["advertencia"])
-        self.lbl_retomar = ctk.CTkLabel(self.fr_retomar, text="", font=fonte(12), text_color=COR["texto"],
-                                        justify="left", anchor="w", wraplength=520)
-        self.lbl_retomar.pack(side="left", fill="x", expand=True, padx=12, pady=8)
-        ctk.CTkButton(self.fr_retomar, text="Descartar", width=90, height=30, corner_radius=8, fg_color=COR["borda"],
-                      hover_color=COR["trilho"], text_color=COR["texto"], command=self._descartar_retomar
-                      ).pack(side="right", padx=(4, 10))
-        ctk.CTkButton(self.fr_retomar, text="Continuar de onde parou", height=30, corner_radius=8,
-                      command=self._continuar_retomar).pack(side="right", padx=4)
-
-        acoes = ctk.CTkFrame(f, fg_color="transparent")
-        acoes.pack(fill="x")
-        self._acoes_antes = acoes
-        self.root.after(200, self._mostrar_retomar)
-        self.var_simular = tk.BooleanVar(value=True)
-        ctk.CTkSwitch(acoes, text="Simular (vai até o diálogo e cancela)", variable=self.var_simular,
-                      font=fonte(12), text_color=COR["texto"], progress_color=COR["advertencia"]).pack(side="left")
-        self.bt_parar = ctk.CTkButton(acoes, text="Parar", width=96, height=40, corner_radius=10, font=fonte(13, "bold"),
-                                      fg_color=COR["erro"], hover_color=("#c0392b", "#e0483e"),
-                                      command=self.parar.set, state="disabled")
-        self.bt_parar.pack(side="right")
-        self.bt_iniciar = ctk.CTkButton(acoes, text="Iniciar", width=130, height=40, corner_radius=10,
-                                        font=fonte(13, "bold"), fg_color=COR["azul"], hover_color=COR["azul_hover"],
-                                        command=self.iniciar)
-        self.bt_iniciar.pack(side="right", padx=8)
-
-        ctk.CTkLabel(f, text="REGISTRO", font=fonte(12, "bold"), text_color=COR["suave"], anchor="w").pack(fill="x", pady=(14, 4))
-        self.txt_log = ctk.CTkTextbox(f, corner_radius=10, font=("Consolas", 11), border_width=1,
-                                      border_color=COR["borda"], state="disabled", fg_color=COR["caixa"], text_color=COR["texto"])
-        self.txt_log.pack(fill="both", expand=True)
-
-        # lado direito: anel de progresso e contadores desta execução
-        ctk.CTkLabel(dir_, text="Progresso", font=fonte(15, "bold"), text_color=COR["texto"]).pack(pady=(18, 6))
-        self.anel = Anel(dir_, tamanho=180, espessura=15)
-        self.anel.c.pack(pady=4)
-        self.anel.definir(0, "0%", "aguardando")
-        self.cont_exec = {}
-        for st in ("sucesso", "advertencia", "erro"):
-            l = ctk.CTkFrame(dir_, fg_color=COR["fundo"], corner_radius=10)
-            l.pack(fill="x", padx=16, pady=4)
-            ctk.CTkLabel(l, text=STATUS_ICONE[st], width=26, height=26, corner_radius=13, fg_color=COR[st],
-                         text_color="#ffffff", font=fonte(13, "bold")).pack(side="left", padx=10, pady=8)
-            ctk.CTkLabel(l, text=STATUS_ROTULO[st], font=fonte(12), text_color=COR["texto"]).pack(side="left")
-            n = ctk.CTkLabel(l, text="0", font=fonte(16, "bold"), text_color=COR["texto"])
-            n.pack(side="right", padx=12)
-            self.cont_exec[st] = n
-        ctk.CTkLabel(dir_, text="Emergência: mouse no canto\nsuperior esquerdo da tela.", font=fonte(11),
-                     text_color=COR["suave"], justify="center").pack(side="bottom", pady=14)
-        self._tema_graficos()
-        self._filtrar_rotinas(manter=ultima.nome)
-        self._mostrar_fonte()
-        self._atualizar_fonte()
-        return pg
-
     def _filtrar_rotinas(self, manter=None):
         dep = next((d for d, n in conta.DEPARTAMENTOS.items() if n == self.var_dep.get()), None)
         nomes = [r.nome for r in self.rotinas if r.departamento == dep]
@@ -548,31 +382,6 @@ class App:
         except OSError:
             pass
         self._descricao()
-
-    def _descricao(self):
-        r = self._rotina()
-        if r and r.id == "sequencia" and hasattr(self, "var_passos"):
-            r.definir_passos([p for p, v in self.var_passos.items() if v.get()])
-        self.lbl_desc.configure(text=r.descricao if r else "")
-        if getattr(self, "_acoes_antes", None) is not None and hasattr(self, "fr_passos"):
-            if r and r.id == "sequencia":
-                self.fr_passos.pack(fill="x", pady=(0, 10), before=self._acoes_antes)
-            else:
-                self.fr_passos.pack_forget()
-        if hasattr(self, "ent_comp"):
-            usa = bool(r and r.usa_competencia)
-            for en in self.ent_comp:
-                en.configure(state="normal" if usa else "disabled")
-            self.lbl_comp.configure(text="" if usa else "(não usada)")
-        if getattr(self, "_acoes_antes", None) is not None:
-            if r and getattr(r, "usa_periodo", False):
-                self.fr_periodo.pack(fill="x", pady=(0, 10), before=self._acoes_antes)
-            else:
-                self.fr_periodo.pack_forget()
-            if r and r.usa_pasta_xml:
-                self.fr_pasta.pack(fill="x", pady=(0, 10), before=self._acoes_antes)
-            else:
-                self.fr_pasta.pack_forget()
 
     @staticmethod
     def _pasta_xml_padrao():
@@ -632,19 +441,29 @@ class App:
     def _resumo_empresas(self):
         if not hasattr(self, "lbl_emp") or not self.lbl_emp.winfo_exists():
             return
+        n_lbl = getattr(self, "lbl_emp_n", None)
         if self.var_fonte.get() == "Seleção salva" and self.selecoes_erro:
+            if n_lbl:
+                n_lbl.configure(text="Seleções indisponíveis")
             self.lbl_emp.configure(text=self.selecoes_erro, text_color=COR["advertencia"])
+            self._atualizar_iniciar()
             return
         esc = self._empresas_escolhidas()
+        if n_lbl:
+            n_lbl.configure(text=f"{len(esc)} empresa{'s' if len(esc) != 1 else ''}")
         if not esc:
             self.lbl_emp.configure(text="Nenhuma empresa." if self.var_fonte.get() != "Códigos"
                                    else "Digite os códigos do Domínio.", text_color=COR["suave"])
+            self._atualizar_iniciar()
             return
         desconhecidos = [c for c, n in esc if not n]
         nomes = ", ".join(f"{c} {n.split()[0] if n else '?'}" for c, n in esc[:6]) + ("…" if len(esc) > 6 else "")
-        aviso = f"  ·  {len(desconhecidos)} código(s) fora do cadastro do portal" if desconhecidos and self.empresas else ""
-        self.lbl_emp.configure(text=f"{len(esc)} empresa(s): {nomes}{aviso}",
-                               text_color=COR["advertencia"] if aviso else COR["suave"])
+        extras = self._detalhe_empresas(esc)
+        if desconhecidos and self.empresas:
+            extras.append(f"{len(desconhecidos)} código(s) fora do cadastro do portal")
+        self.lbl_emp.configure(text=nomes + "".join(f"\n{x}" for x in extras),
+                               text_color=COR["advertencia"] if desconhecidos and self.empresas else COR["suave"])
+        self._atualizar_iniciar()
 
     def _rotina(self):
         return next((r for r in getattr(self, "rotinas", []) if r.nome == self.var_rotina.get()), None)
@@ -682,6 +501,8 @@ class App:
         self.mostrar("executar")
         if not hasattr(self, "txt_emp"):
             return
+        if not self.rodando:
+            self._ver_exec("config")
         self.var_fonte.set("Códigos")
         self.txt_emp.delete("1.0", "end")
         self.txt_emp.insert("1.0", " ".join(cods))
@@ -700,7 +521,16 @@ class App:
         self.selecoes, self.selecoes_erro = lista, erro
         if self.pag_emp and self.pag_emp.pg.winfo_exists():
             self.pag_emp.desenhar_selecoes()
+        if self.pag_mes and self.pag_mes.pg.winfo_exists():
+            self.pag_mes.atualizar_selecoes()
         self._atualizar_fonte()
+
+    # ------------------------------ página Visão do mês ------------------------------
+    def _pagina_mes(self):
+        from .pagina_mes import PaginaMes
+        self.pag_mes = PaginaMes(self)
+        self._tema_graficos()
+        return self.pag_mes.pg
 
     # ------------------------------ página Agenda ------------------------------
     def _pagina_agenda(self):
@@ -1039,7 +869,7 @@ class App:
                 dados = status_pc.ler_todos()
             except Exception as e:      # noqa: BLE001
                 dados = e
-            self.root.after(0, lambda: self._mostrar_computadores(dados))
+            self.fila.put(("chamar", lambda: self._mostrar_computadores(dados)))
         self._em_thread(trabalho)
         if getattr(self, "_comp_after", None):
             self.root.after_cancel(self._comp_after)
@@ -1088,6 +918,7 @@ class App:
                 etapa = re.sub(r"^\d\d:\d\d:\d\d\s+", "", d.get("etapa", "")).strip()
                 ctk.CTkLabel(c, text=etapa[:160], font=fonte(11), text_color=COR["suave"], anchor="w",
                              wraplength=420, justify="left").pack(fill="x", padx=16, pady=(4, 0))
+            self._botoes_pc(c, pc, d, rodando, padx=16, pady=(8, 0))
             ult = d.get("ultimos") or []
             if ult:
                 ctk.CTkLabel(c, text="Últimas empresas", font=fonte(12, "bold"), text_color=COR["texto"],
@@ -1103,6 +934,67 @@ class App:
                              font=fonte(11), text_color=COR["texto"], anchor="w", wraplength=380,
                              justify="left").pack(side="left", fill="x", padx=(0, 6))
             ctk.CTkFrame(c, height=8, fg_color="transparent").pack()
+
+    def _botoes_pc(self, master, pc, d, rodando, **pack):
+        """Parar à distância e foto do último erro (cartões dos computadores). Sem botões, não cria nada."""
+        peq = dict(height=30, corner_radius=8, font=fonte(12))
+        erro = next((r for r in (d.get("ultimos") or []) if r.get("status") == "erro" and r.get("foto")), None)
+        if not erro and not rodando:
+            return
+        master = ctk.CTkFrame(master, fg_color="transparent", height=30)
+        master.pack(fill="x", **pack)
+        if erro:
+            ctk.CTkButton(master, text="Foto do erro", fg_color=COR["azul_fundo"],
+                          text_color=COR["azul"], hover_color=COR["trilho"],
+                          command=lambda: self.ver_foto_pc(pc, erro.get("foto")), **peq).pack(side="left", padx=(0, 6))
+        if rodando:
+            ctk.CTkButton(master, text="Parar", width=64, fg_color="transparent", border_width=1,
+                          border_color=COR["erro"], text_color=COR["erro_texto"], hover_color=COR["erro_fundo"],
+                          command=lambda: self.parar_remoto(pc, d), **peq).pack(side="left")
+
+    def cartao_pc_compacto(self, master, pc, d, online):
+        rodando = online and d.get("estado") == "rodando"
+        erro_rec = next((r for r in (d.get("ultimos") or [])[:1] if r.get("status") == "erro"), None)
+        c = ctk.CTkFrame(master, fg_color=COR["caixa"], corner_radius=10, border_width=1,
+                         border_color=COR["erro"] if (rodando and erro_rec) else COR["borda"])
+        c.pack(fill="x", pady=4, padx=4)
+        cab = ctk.CTkFrame(c, fg_color="transparent")
+        cab.pack(fill="x", padx=10, pady=(8, 0))
+        corx = COR["azul"] if rodando else (COR["sucesso"] if online else COR["suave"])
+        ctk.CTkLabel(cab, text="●", font=fonte(12), text_color=corx).pack(side="left")
+        ctk.CTkLabel(cab, text=pc[:18], font=fonte(12, "bold"), text_color=COR["texto"]).pack(side="left", padx=4)
+        est = "rodando" if rodando else ("livre" if online else "sem sinal")
+        ctk.CTkLabel(cab, text=est, font=fonte(11), text_color=COR["suave"]).pack(side="right")
+        if rodando:
+            n, i = d.get("n") or 0, d.get("i") or 0
+            ctk.CTkLabel(c, text=f"{d.get('rotina', '')[:30]} · {d.get('empresa', '')} · {i}/{n}", font=fonte(11),
+                         text_color=COR["suave"], anchor="w", wraplength=220, justify="left").pack(fill="x", padx=10)
+            barra = ctk.CTkProgressBar(c, height=6, progress_color=COR["azul"])
+            barra.pack(fill="x", padx=10, pady=(4, 0))
+            barra.set(max(0.0, min(1.0, (i - 1) / n)) if n else 0)
+        self._botoes_pc(c, pc, d, rodando, padx=10, pady=(6, 0))
+        ctk.CTkFrame(c, fg_color="transparent", height=8).pack()
+
+    def parar_remoto(self, pc, d):
+        if not messagebox.askyesno("Orbi", f"Parar a rodada de \"{d.get('rotina', '')}\" no computador {pc}?\n\n"
+                                   "Ele termina com segurança o passo atual e para (como o botão Parar)."):
+            return
+        por = getattr(self.usuario, "email", "") if self.usuario else ""
+
+        def trabalho():
+            try:
+                comandos.enviar_parar(pc, por)
+                self.fila.put(("status", f"Pedido de parar enviado para {pc} (ele confere a cada 5 s)."))
+            except Exception as e:      # noqa: BLE001
+                self.fila.put(("aviso", f"Não consegui mandar o pedido de parar para {pc}:\n{e}"))
+        self._em_thread(trabalho)
+
+    def ver_foto_pc(self, pc, nome):
+        caminho = comandos.foto_central(pc, nome)
+        if not caminho:
+            messagebox.showinfo("Orbi", "A foto ainda não chegou à pasta do servidor (ou foi apagada).")
+            return
+        self._abrir_foto(caminho)
 
     # ------------------------------ página Calibrar ------------------------------
     def _pagina_calibrar(self):
@@ -1140,7 +1032,8 @@ class App:
             self.pag_emp.tema()
         if self.pag_ag and self.pag_ag.pg.winfo_exists():
             self.pag_ag.atualizar()
-        for g in (getattr(self, "anel", None), getattr(self, "barras", None)):
+        for g in (getattr(self, "anel", None), getattr(self, "barras", None), getattr(self, "lt", None),
+                  getattr(self, "pag_mes", None) and self.pag_mes.grade):
             try:
                 if g and g.c.winfo_exists():
                     g.tema(self.escuro, fundo)
@@ -1168,6 +1061,18 @@ class App:
                     self._contar_resultado(msg)
                 elif alvo == "fim":
                     self._fim()
+                elif alvo == "etapa":
+                    self._etapa_evento(*msg)
+                elif alvo == "empresa_fim":
+                    self._empresa_fim(msg)
+                elif alvo == "checagem":
+                    self.exec_pulos = dict(msg)
+                    for c, m in msg.items():
+                        self.lt.pular_checagem(c, m)
+                elif alvo == "chamar":
+                    msg()
+                elif alvo == "parar_remoto":
+                    self._parar_remoto(msg)
                 elif alvo == "retomar":
                     self._mostrar_retomar()
                 elif alvo == "empresas":
@@ -1204,6 +1109,13 @@ class App:
         self.root.after(60, self._drenar)
 
     def _escrever(self, alvo, msg):
+        if alvo == "log" and self.rodando and getattr(self, "lbl_agora_etapa", None) is not None:
+            try:
+                limpo = re.sub(r"^\d\d:\d\d:\d\d\s+", "", msg).strip(" ->▸")
+                if limpo and not limpo.startswith(("Empresa ", "===")):
+                    self.lbl_agora_etapa.configure(text=limpo[:180])
+            except tk.TclError:
+                pass
         w = getattr(self, "txt_cal" if alvo == "cal" else "txt_log", None)
         try:
             if w is not None and w.winfo_exists():
@@ -1307,27 +1219,10 @@ class App:
         self.cfg["ultima_selecao"] = self.var_sel.get()
         if competencia:
             self.cfg["comp_ini"], self.cfg["comp_fim"] = self.var_comp_ini.get().strip(), self.var_comp_fim.get().strip()
+        self._guardar_ultima()
         cfgmod.salvar(self.cfg)
         self.agendamento_atual = None
         self._comecar(rot, empresas, simular)
-
-    def _comecar(self, rot, empresas, simular):
-        self.parar.clear()
-        self.rodando = True
-        self.total_exec = len(empresas)
-        self.feitos_exec = 0
-        self.num_exec = {s: 0 for s in estatisticas.STATUS}
-        for st, lbl in self.cont_exec.items():
-            lbl.configure(text="0")
-        self.anel.definir(0, "0%", f"0 de {len(empresas)}")
-        self.bt_iniciar.configure(state="disabled")
-        self.bt_parar.configure(state="normal")
-        try:
-            self.borda.mostrar(self.parar.set)
-            self.borda.progresso(0, len(empresas), f"{rot.nome} · começando…")
-        except Exception as e:
-            self.log(f"(borda azul indisponível: {e})")
-        self._em_thread(lambda: self._executar_seguro(rot, empresas, simular))
 
     def _executar_seguro(self, rot, empresas, simular):
         try:
@@ -1337,28 +1232,6 @@ class App:
             self.log(f"!! Erro inesperado: {type(e).__name__}: {e}")
             self.log(traceback.format_exc())
             self.fila.put(("fim", ""))
-
-    def _progresso(self, i, n, codigo):
-        self.anel.definir((i - 1) / n, f"{round(100 * (i - 1) / n)}%", f"empresa {codigo} · {i} de {n}")
-        try:
-            self.borda.progresso(i - 1, n, f"Empresa {codigo} · {i} de {n}")
-        except Exception:
-            pass
-        self.lbl_status.configure(text=f"Empresa {codigo} ({i}/{n})")
-
-    def _contar_resultado(self, dados):
-        codigo, status = dados
-        self.feitos_exec += 1
-        antes = self.num_exec[status]
-        self.num_exec[status] += 1
-        contar(self.cont_exec[status], antes, self.num_exec[status], passos=12)
-        n = self.total_exec
-        self.anel.definir(self.feitos_exec / n, f"{round(100 * self.feitos_exec / n)}%",
-                          f"{self.feitos_exec} de {n}")
-        try:
-            self.borda.progresso(self.feitos_exec, n, f"Empresa {codigo}: {STATUS_ROTULO[status].lower()}")
-        except Exception:
-            pass
 
     def _executar(self, rot, empresas, simular):
         t = Tela(self.cfg, self.log, self.parar)
@@ -1384,21 +1257,27 @@ class App:
                 self.log(f"(checagem prévia falhou: {e}; sigo com todas)")
             self.log(f"Checagem prévia: {len(manter)} de {len(empresas)} empresa(s) têm algo a fazer; "
                      f"{len(pulos)} pulada(s) sem abrir o Domínio.")
+            if pulos:
+                self.fila.put(("checagem", dict(pulos)))
             empresas = manter
             self.total_exec = max(1, len(empresas))
         if rot.usa_dominio and empresas:
             self.log("Começando em 3 s — deixe o Escrita Fiscal aberto e não mexa no mouse.")
             self.fila.put(("janela", "minimizar"))
 
-        def registrar(cod, status, texto):
+        def registrar(cod, status, texto, foto=None, ini=None):
+            dur = time.time() - ini if ini else None
             self.fila.put(("resultado", (cod, status)))
+            self.fila.put(("empresa_fim", {"cod": cod, "status": status, "texto": str(texto),
+                                           "foto": str(foto) if foto else "", "dur": dur}))
             try:
-                estatisticas.registrar(email, rot.nome, cod, status, texto, simular, para=para)
+                estatisticas.registrar(email, rot.nome, cod, status, texto, simular, para=para, dur=dur)
             except OSError:
                 pass
             try:
                 status_pc.resultado(cod, getattr(self, "nomes_exec", {}).get(cod, ""), status,
-                                    ("[simulação] " if simular else "") + str(texto))
+                                    ("[simulação] " if simular else "") + str(texto),
+                                    foto=Path(foto).name if foto else "")
             except Exception:       # noqa: BLE001
                 pass
 
@@ -1407,27 +1286,32 @@ class App:
                 t.dormir(3)
                 t.conferir_resolucao()
             seguidas = 0
+            pula_sempre = getattr(rot, "pula_em_erro", False)
             for i, cod in enumerate(empresas, 1):
                 nome = getattr(self, "nomes_exec", {}).get(cod, "")
                 self.log(f"Empresa {cod}{' ' + nome if nome else ''} ({i}/{len(empresas)})")
                 self.fila.put(("progresso", (i, len(empresas), cod)))
+                if rot.id != "sequencia":
+                    self.fila.put(("etapa", (cod, rot.id, "rodando", "")))
                 status_pc.atualizar(forcar=True, i=i, n=len(empresas), empresa=cod, nome=nome)
                 t.avisos = []
+                ini = time.time()
                 try:
                     t.nome_esperado = nome
                     res = rot.executar_empresa(t, cod, simular)
                     st = "advertencia" if t.avisos else "sucesso"
                     resultados.append(Resultado(cod, res + (f" (avisos: {'; '.join(t.avisos)})" if t.avisos else "")))
                     self.log(f"  -> {res}")
-                    registrar(cod, st, res)
+                    registrar(cod, st, res + (f" (avisos: {'; '.join(t.avisos)})" if t.avisos else ""), ini=ini)
                 except Pular as e:
                     img = t.foto(f"pulada_{cod}")
                     resultados.append(Resultado(cod, f"PULADA: {e} (tela salva: {img.name})", False))
                     self.log(f"  !! PULADA: {e}")
-                    registrar(cod, "erro", str(e))
+                    registrar(cod, "erro", str(e), img, ini)
                     seguidas += 1
-                    if seguidas >= 3 and not getattr(rot, "pula_em_erro", False):
-                        self.log("!! 3 empresas seguidas não puderam ser acessadas — parei para conferir.")
+                    if seguidas >= 3 and not pula_sempre:
+                        self.log("!! 3 empresas seguidas não puderam ser acessadas — parei para conferir "
+                                 "(o Domínio pode ter fechado ou travado).")
                         break
                     continue
                 except Cancelado:
@@ -1435,24 +1319,26 @@ class App:
                 except Exception as e:
                     if type(e).__name__ == "FailSafeException":
                         raise
-                    pula = getattr(rot, "pula_em_erro", False)
-                    if not pula and not isinstance(e, Parar):
+                    if not pula_sempre and not isinstance(e, Parar):
                         raise
-                    img = t.foto(f"{'pulada' if pula else 'parada'}_{cod}")
+                    # erro numa empresa: anota, tira a foto, limpa a tela e segue para a próxima
+                    img = t.foto(f"pulada_{cod}")
                     motivo = str(e) if isinstance(e, Parar) else f"{type(e).__name__}: {e}"
-                    if pula:
-                        resultados.append(Resultado(cod, f"NÃO FEITA: {motivo} (tela salva: {img.name})", False))
-                        self.log(f"  !! NÃO FEITA (sigo para a próxima): {motivo}")
-                        registrar(cod, "erro", motivo)
-                        try:
-                            rot.depois_do_erro(t)
-                        except Exception as e2:      # noqa: BLE001 — limpeza é só tentativa
-                            self.log(f"  (limpeza depois do erro falhou: {e2})")
-                        continue
-                    resultados.append(Resultado(cod, f"PARADO: {motivo} (tela salva: {img.name})", False))
-                    self.log(f"  !! PARADO: {motivo}")
-                    registrar(cod, "erro", motivo)
-                    break
+                    resultados.append(Resultado(cod, f"NÃO FEITA: {motivo} (tela salva: {img.name})", False))
+                    self.log(f"  !! NÃO FEITA (sigo para a próxima): {motivo}")
+                    registrar(cod, "erro", motivo, img, ini)
+                    try:
+                        rot.depois_do_erro(t)      # a troca da próxima empresa fecha as janelas que sobrarem
+                    except Cancelado:
+                        raise
+                    except Exception as e2:      # noqa: BLE001 — limpeza é só tentativa
+                        self.log(f"  (limpeza depois do erro falhou: {e2})")
+                    seguidas += 1
+                    if seguidas >= 5 and not pula_sempre:
+                        self.log("!! 5 empresas seguidas com erro — parei para conferir (o Domínio pode ter "
+                                 "fechado ou travado).")
+                        break
+                    continue
                 seguidas = 0
         except Cancelado:
             self.log("Interrompido pelo botão Parar.")
@@ -1490,7 +1376,9 @@ class App:
         linhas += [f"{c}: pulada na checagem — {m}" for c, m in pulos.items()]
         linhas += [f"{c}: não processada" for c in empresas if c not in feitas]
         rel = cfgmod.PASTA_LOGS / f"relatorio_{dt.datetime.now():%Y%m%d_%H%M%S}.txt"
+        self._ultimo_relatorio = rel
         try:
+            rel.parent.mkdir(parents=True, exist_ok=True)
             rel.write_text(f"{rot.nome} — {'simulação' if simular else 'geração real'} — usuário: {email}\n"
                            + "\n".join(linhas), encoding="utf-8")
             central.copiar(rel)
@@ -1505,21 +1393,6 @@ class App:
         self.fila.put(("fim", ""))
 
     # ------------------------------ continuar de onde parou ------------------------------
-    def _mostrar_retomar(self):
-        fr = getattr(self, "fr_retomar", None)
-        if fr is None or not fr.winfo_exists():
-            return
-        e = retomar.carregar()
-        if not e or self.rodando:
-            fr.pack_forget()
-            return
-        prim = e["pendentes"][0]
-        self.lbl_retomar.configure(text=(
-            f"A rodada \"{e.get('nome_rotina', e['rotina'])}\" de {e.get('quando', '')} parou na empresa {prim} "
-            f"— faltam {len(e['pendentes'])} de {e.get('total', '?')}"
-            + (" (simulação)" if e.get("simular") else "") + "."))
-        fr.pack(fill="x", pady=(0, 10), before=self._acoes_antes)
-
     def _descartar_retomar(self):
         retomar.limpar()
         self._mostrar_retomar()
@@ -1553,30 +1426,6 @@ class App:
         self.fr_retomar.pack_forget()
         self.log(f"Continuando \"{rot.nome}\" de onde parou ({len(e['pendentes'])} empresa(s)).")
         self._comecar(rot, list(e["pendentes"]), simular)
-
-    def _fim(self):
-        self.rodando = False
-        try:
-            self.borda.esconder()
-        except Exception:
-            pass
-        try:
-            self.bt_iniciar.configure(state="normal")
-            self.bt_parar.configure(state="disabled")
-            self.lbl_status.configure(text="Concluído.")
-        except tk.TclError:
-            pass
-        ag, self.agendamento_atual = self.agendamento_atual, None
-        if ag:
-            c = getattr(self, "num_exec", {})
-            nao = self.total_exec - getattr(self, "feitos_exec", 0)
-            resumo = (f"{c.get('sucesso', 0)} ok, {c.get('advertencia', 0)} com advertência, {c.get('erro', 0)} com erro"
-                      + (f", {nao} não processada(s)" if nao else "") + (" (simulação)" if ag.get("simular") else ""))
-            self._resultado_agenda(ag, resumo, c)
-        if not self.oculto:
-            self.root.deiconify()
-            self.root.lift()
-            self._aparecer()
 
     # ------------------------------ calibração ------------------------------
     def _calibrar(self):

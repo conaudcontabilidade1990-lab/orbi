@@ -17,6 +17,17 @@ COR = {
     "sucesso": ("#1fa971", "#2fcf8b"),
     "advertencia": ("#e5a00d", "#f2b632"),
     "erro": ("#e0483e", "#ff6b61"),
+    # geração real (laranja, para nunca confundir com simulação) e fundos suaves dos estados
+    "real": ("#c2410c", "#f0702c"),
+    "real_hover": ("#9a3412", "#d65f1f"),
+    "real_fundo": ("#fff4ed", "#36231a"),
+    "azul_fundo": ("#e8f0ff", "#1b2a48"),
+    "sucesso_fundo": ("#e6f6ee", "#15302a"),
+    "advertencia_fundo": ("#fff4dc", "#3a3018"),
+    "erro_fundo": ("#fde8e6", "#3a1e22"),
+    "sucesso_texto": ("#137a50", "#5fe0a6"),
+    "advertencia_texto": ("#8a5300", "#f5c55a"),
+    "erro_texto": ("#b42318", "#ff8a80"),
 }
 
 

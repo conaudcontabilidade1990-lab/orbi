@@ -29,11 +29,12 @@ def atualizar(forcar=False, **campos):
     central.gravar("status.json", dados)
 
 
-def resultado(empresa, nome, status, texto):
+def resultado(empresa, nome, status, texto, foto=""):
     with _trava:
         ult = _estado.setdefault("ultimos", [])
         ult.insert(0, {"quando": dt.datetime.now().isoformat(timespec="seconds"), "empresa": empresa,
-                       "nome": (nome or "")[:60], "status": status, "texto": (texto or "")[:240]})
+                       "nome": (nome or "")[:60], "status": status, "texto": (texto or "")[:240],
+                       "foto": foto or ""})
         del ult[20:]
     atualizar(forcar=True)
 

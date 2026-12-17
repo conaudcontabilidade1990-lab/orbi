@@ -67,7 +67,7 @@ for tema in ("claro", "escuro"):
     # operador do Fiscal
     a._login_ok(conta.Usuario("u1", "op@conaud", "Operador Teste", "operador", ["fiscal/xml"]))
     esperar(root, 0.8)
-    assert set(a.nav) == {"executar", "empresas", "agenda", "painel", "computadores"}, a.nav.keys()
+    assert set(a.nav) == {"executar", "mes", "empresas", "agenda", "painel", "computadores"}, a.nav.keys()
     assert a.om_dep.cget("values") == ["Departamento Fiscal"], a.om_dep.cget("values")
     assert "Gerar parcelas — Saídas" in a.om_rot.cget("values")
     a.anel.definir(0.6, "60%", "3 de 5")
@@ -81,6 +81,9 @@ for tema in ("claro", "escuro"):
     a.mostrar("computadores")
     esperar(root, 1.0)
     foto(root, f"3b_computadores_{tema}")
+    a.mostrar("mes")
+    esperar(root, 1.0)
+    foto(root, f"3d_visao_do_mes_{tema}")
     a.mostrar("executar")
     esperar(root, 0.6)
     seq = next(r for r in a.rotinas if r.id == "sequencia")
@@ -103,7 +106,7 @@ assert not hasattr(a, "om_dep") or not a.om_dep.winfo_exists()
 a._sair()
 a._login_ok(conta.Usuario("u3", "adm@x", "Admin", "admin", ["pessoal/folha"]))
 esperar(root, 0.5)
-assert set(a.nav) == {"executar", "empresas", "agenda", "painel", "computadores", "calibrar"}
+assert set(a.nav) == {"executar", "mes", "empresas", "agenda", "painel", "computadores", "calibrar"}
 
 # borda azul: aparece, deixa o clique passar e continua visível com o Orbi minimizado
 a.borda.mostrar(lambda: None)
@@ -182,7 +185,10 @@ print(log[-400:])
 assert "RELATÓRIO" in log and "665: sem notas sem parcelas" in log, "a rotina não rodou pelo botão Iniciar"
 assert a.cont_exec["sucesso"].cget("text") == "2", a.cont_exec["sucesso"].cget("text")
 assert not a.rodando and str(a.bt_iniciar.cget("state")) == "normal"
+assert a.modo_exec == "fim", a.modo_exec
 foto(root, "4_executado_escuro")
+assert a.cfg.get("ultima_execucao", {}).get("codigos") == "611 665", a.cfg.get("ultima_execucao")
+a._ver_exec("config")
 # empresa que o Domínio não acha: pula e segue para a próxima
 from orbi.tela import Pular  # noqa: E402
 def _exec(t, c, s):
@@ -199,6 +205,25 @@ while time.time() < fim and (a.rodando or time.time() < fim - 13):
 esperar(root, 0.5)
 log = a.txt_log.get("1.0", "end")
 assert "9: PULADA" in log and "665: sem notas sem parcelas" in log, log[-500:]
+# erro numa empresa (Parar): pula ela e segue até o fim; a pendente aparece no fim da rodada
+def _exec2(t, c, s):
+    if c == "8":
+        raise telamod.Parar("A janela não abriu")
+    return "sem notas sem parcelas"
+for r in ROTINAS:
+    r.executar_empresa = _exec2
+a._ver_exec("config")
+a.txt_emp.delete("1.0", "end"); a.txt_emp.insert("1.0", "8 665")
+a.bt_iniciar.invoke()
+fim = time.time() + 15
+while time.time() < fim and (a.rodando or time.time() < fim - 13):
+    root.update(); time.sleep(0.03)
+esperar(root, 0.5)
+log = a.txt_log.get("1.0", "end")
+assert "8: NÃO FEITA" in log and "665: sem notas sem parcelas" in log, log[-500:]
+precisam, adv, ok = a._grupos_fim()
+assert [r["cod"] for r in precisam] == ["8"] and [r["cod"] for r in ok] == ["665"], (precisam, ok)
+foto(root, "4b_fim_com_pendencia_escuro")
 root.destroy()
 
 # Agenda: página, formulário e execução de um agendamento pelo caminho real (Domínio simulado)

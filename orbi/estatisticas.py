@@ -13,12 +13,15 @@ ARQUIVO = cfgmod.PASTA / "historico.jsonl"
 STATUS = ("sucesso", "advertencia", "erro")
 
 
-def registrar(usuario, rotina, empresa, status, texto, simulacao, para=None):
-    """'para': quem recebe o resumo por e-mail (quem iniciou a rotina ou criou o agendamento)."""
+def registrar(usuario, rotina, empresa, status, texto, simulacao, para=None, dur=None):
+    """'para': quem recebe o resumo por e-mail (quem iniciou a rotina ou criou o agendamento);
+    'dur': segundos gastos na empresa (para a estimativa de tempo da tela Executar)."""
     cfgmod.PASTA.mkdir(parents=True, exist_ok=True)
     reg = {"quando": dt.datetime.now().isoformat(timespec="seconds"), "usuario": usuario,
            "rotina": rotina, "empresa": empresa, "status": status, "texto": texto[:300],
            "simulacao": bool(simulacao), "para": (para or usuario or "").lower()}
+    if dur is not None:
+        reg["dur"] = round(float(dur), 1)
     with open(ARQUIVO, "a", encoding="utf-8") as f:
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
 
@@ -57,3 +60,11 @@ def resumo(dias=14, hoje=None, registros=None):
         "simulacoes": sum(1 for r in regs if r.get("simulacao")),
         "ultimos": list(reversed(regs[-8:])),
     }
+
+
+def tempo_medio(rotina, registros=None, ultimos=30):
+    """Segundos médios por empresa nesta rotina (últimas rodadas reais com tempo anotado) ou None."""
+    regs = ler() if registros is None else registros
+    durs = [r["dur"] for r in regs if r.get("rotina") == rotina and not r.get("simulacao") and r.get("dur")]
+    durs = durs[-ultimos:]
+    return sum(durs) / len(durs) if durs else None

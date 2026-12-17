@@ -68,6 +68,44 @@ cat[1].erro = None
 cat[2].erro = Parar("tela não abriu")
 try:
     s.executar_empresa(T(), "12", False)
-    raise AssertionError("devia parar")
+    raise AssertionError("devia subir o erro para o app")
 except Parar:
-    print("ok: erro numa etapa para a rodada")
+    print("ok: erro numa etapa sobe para o app (que pula a empresa e segue)")
+
+# avisos de cada etapa para a linha do tempo e a Visão do mês
+cat[2].erro = None
+eventos = []
+s.ao_etapa = lambda c, e, st, txt: eventos.append((c, e, st))
+t = T()
+t.avisos = []
+s.executar_empresa(t, "13", False)
+assert eventos[:4] == [("13", "parcelas_todas", "rodando"), ("13", "parcelas_todas", "sucesso"),
+                       ("13", "baixas_todas", "rodando"), ("13", "baixas_todas", "sucesso")], eventos
+assert eventos[-1] == ("13", "emitir_das", "erro") and t.avisos, (eventos, t.avisos)
+cat[1].erro = Parar("tela não abriu")
+eventos.clear()
+try:
+    s.executar_empresa(T(), "14", False)
+except Parar:
+    pass
+assert eventos == [("14", "parcelas_todas", "rodando"), ("14", "parcelas_todas", "erro")], eventos
+cat[1].erro = None
+print("ok: avisos de cada etapa (linha do tempo)")
+
+# Visão do mês: competências, coluna de cada rotina e o registro mais recente
+import datetime as dt  # noqa: E402
+from orbi import historico_mes as hm  # noqa: E402
+assert hm.competencias(((2026, 11), (2027, 1))) == ["2026-11", "2026-12", "2027-01"]
+assert hm.competencias(None, (dt.date(2026, 1, 1), dt.date(2026, 3, 15))) == ["2026-01", "2026-02", "2026-03"]
+assert hm.competencias(None, None, dt.date(2026, 1, 10)) == ["2025-12"]
+assert [hm.coluna_de(x) for x in ("importar_xml", "parcelas_todas", "saidas", "baixas_entradas",
+                                  "regerar_lancamentos", "emitir_das", "separar_xml")] == \
+    ["xml", "parcelas", "parcelas", "baixas", "regerar", "das", None]
+regs = [{"quando": "2026-12-01T08:00:00", "empresa": "10", "coluna": "das", "status": "erro", "comps": ["2026-11"]},
+        {"quando": "2026-12-02T08:00:00", "empresa": "10", "coluna": "das", "status": "sucesso", "comps": ["2026-11"]},
+        {"quando": "2026-12-02T09:00:00", "empresa": "11", "coluna": "xml", "status": "sucesso", "comps": ["2026-10"]}]
+m = hm.montar(regs, "2026-11")
+assert list(m) == ["10"] and m["10"]["das"]["status"] == "sucesso", m
+from orbi.pagina_mes import falta  # noqa: E402
+assert falta(m["10"], ["xml", "das"]) == ["xml"] and falta({}, ["das"]) == ["das"]
+print("ok: visão do mês")
