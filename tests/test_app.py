@@ -67,7 +67,7 @@ for tema in ("claro", "escuro"):
     # operador do Fiscal
     a._login_ok(conta.Usuario("u1", "op@conaud", "Operador Teste", "operador", ["fiscal/xml"]))
     esperar(root, 0.8)
-    assert set(a.nav) == {"executar", "empresas", "agenda", "painel"}, a.nav.keys()
+    assert set(a.nav) == {"executar", "empresas", "agenda", "painel", "computadores"}, a.nav.keys()
     assert a.om_dep.cget("values") == ["Departamento Fiscal"], a.om_dep.cget("values")
     assert "Gerar parcelas — Saídas" in a.om_rot.cget("values")
     a.anel.definir(0.6, "60%", "3 de 5")
@@ -78,6 +78,17 @@ for tema in ("claro", "escuro"):
     esperar(root, 1.4)
     assert int(a.kpi["sucesso"].cget("text")) > 0
     foto(root, f"3_painel_{tema}")
+    a.mostrar("computadores")
+    esperar(root, 1.0)
+    foto(root, f"3b_computadores_{tema}")
+    a.mostrar("executar")
+    esperar(root, 0.6)
+    seq = next(r for r in a.rotinas if r.id == "sequencia")
+    a.var_rotina.set(seq.nome)
+    a._descricao()
+    esperar(root, 0.4)
+    assert a.fr_passos.winfo_ismapped(), "as etapas da sequência não apareceram"
+    foto(root, f"3c_sequencia_{tema}")
     a._sair()
     esperar(root, 0.3)
     assert a.usuario is None and a.bt_entrar.winfo_exists()
@@ -92,7 +103,7 @@ assert not hasattr(a, "om_dep") or not a.om_dep.winfo_exists()
 a._sair()
 a._login_ok(conta.Usuario("u3", "adm@x", "Admin", "admin", ["pessoal/folha"]))
 esperar(root, 0.5)
-assert set(a.nav) == {"executar", "empresas", "agenda", "painel", "calibrar"}
+assert set(a.nav) == {"executar", "empresas", "agenda", "painel", "computadores", "calibrar"}
 
 # borda azul: aparece, deixa o clique passar e continua visível com o Orbi minimizado
 a.borda.mostrar(lambda: None)
