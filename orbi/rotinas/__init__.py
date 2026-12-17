@@ -8,6 +8,7 @@ from .parcelas import GerarParcelas, GerarParcelasEntradas, GerarParcelasTodas
 from .baixas import BaixarParcelas, BaixarParcelasTodas
 from .das import EmitirDas
 from .regerar import RegerarLancamentos
+from .sequencia import Sequencia
 from .xml_hub import ImportarXml, MarcarImportados, SepararXml
 
 ROTINAS = [
@@ -25,3 +26,5 @@ ROTINAS = [
     SepararXml(),
     MarcarImportados(),
 ]
+
+ROTINAS.append(Sequencia(ROTINAS))

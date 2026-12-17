@@ -297,7 +297,12 @@ class Formulario(ctk.CTkToplevel):
                  "ativo": self.var_ativo.get(), "simular": self.var_simular.get(),
                  "competencia": ({"Mês atual": "atual", "Mês anterior e atual": "anterior_atual"}.get(self.var_comp.get(), "anterior")
                             if r and r.usa_competencia else ""),
-                 "criadoPorNome": self.ag.get("criadoPorNome") or self.app.usuario.nome[:80]}
+                 "criadoPorNome": self.ag.get("criadoPorNome") or self.app.usuario.nome[:80],
+                 # resumo por e-mail vai para quem criou o agendamento
+                 "criadoPorEmail": (self.ag.get("criadoPorEmail") or self.app.usuario.email or "")[:120],
+                 # rotina em sequência: as etapas marcadas na tela Executar
+                 "passos": (list(self.app.cfg.get("sequencia_passos") or []) if r and r.id == "sequencia"
+                            else [])}
         if self.var_fonte.get() == "Códigos":
             cods = [c for c in re.split(r"[\s,;]+", self.var_cods.get()) if c]
             if not cods or any(not c.isdigit() for c in cods):

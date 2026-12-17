@@ -13,11 +13,12 @@ ARQUIVO = cfgmod.PASTA / "historico.jsonl"
 STATUS = ("sucesso", "advertencia", "erro")
 
 
-def registrar(usuario, rotina, empresa, status, texto, simulacao):
+def registrar(usuario, rotina, empresa, status, texto, simulacao, para=None):
+    """'para': quem recebe o resumo por e-mail (quem iniciou a rotina ou criou o agendamento)."""
     cfgmod.PASTA.mkdir(parents=True, exist_ok=True)
     reg = {"quando": dt.datetime.now().isoformat(timespec="seconds"), "usuario": usuario,
            "rotina": rotina, "empresa": empresa, "status": status, "texto": texto[:300],
-           "simulacao": bool(simulacao)}
+           "simulacao": bool(simulacao), "para": (para or usuario or "").lower()}
     with open(ARQUIVO, "a", encoding="utf-8") as f:
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
 

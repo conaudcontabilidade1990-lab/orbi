@@ -75,6 +75,12 @@ jobs:
       - name: Teste da separação de XML
         run: python tests/test_xmls.py
 
+      - name: Teste da rotina em sequência
+        run: python tests/test_sequencia.py
+
+      - name: Teste do resumo por e-mail
+        run: python tests/test_resumo_email.py
+
       - name: Teste das janelas abertas (tela real)
         run: python tests/test_janelas.py
 

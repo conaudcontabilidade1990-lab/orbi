@@ -46,6 +46,11 @@ def _trabalhar():
             destino.mkdir(parents=True, exist_ok=True)
             if tipo == "arquivo":
                 shutil.copy2(dado, destino / Path(dado).name)
+            elif tipo == "gravar":           # arquivo inteiro (ex.: status.json), troca de uma vez
+                nome, texto = dado
+                tmp = destino / (nome + ".tmp")
+                tmp.write_text(texto, encoding="utf-8")
+                os.replace(tmp, destino / nome)
             elif tipo == "linha":
                 nome, linha = dado
                 with open(destino / nome, "a", encoding="utf-8") as f:
@@ -71,3 +76,8 @@ def copiar(arquivo):
 def linha(nome_arquivo, texto):
     if _thread:
         _fila.put(("linha", (nome_arquivo, texto)))
+
+
+def gravar(nome_arquivo, texto):
+    if _thread:
+        _fila.put(("gravar", (nome_arquivo, texto)))

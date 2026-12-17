@@ -11,6 +11,7 @@ import time
 
 from .. import dominio as d
 from .. import importacao as imp
+from .. import pesadas
 from ..tela import Parar
 from .base import Rotina
 
@@ -186,7 +187,8 @@ class BaixarParcelas(Rotina):
         return self.baixar(t, codigo, simular)
 
     def baixar(self, t, codigo, simular):
-        """A baixa em si, com a empresa já ativa."""
+        """A baixa em si, com a empresa já ativa. Empresa pesada (ou que falhou no período inteiro depois
+        de muito tempo gerando) é feita por trimestres."""
         ini, fim = self.periodo or periodo_da_competencia(self.competencia)
         hoje = dt.date.today()
         if fim > hoje:          # o Domínio não aceita data futura no período (volta a data anterior)
@@ -194,6 +196,30 @@ class BaixarParcelas(Rotina):
             fim = hoje
         if ini > fim:
             return f"período começa no futuro ({ini:%d/%m/%Y}) — nada a baixar"
+        chave = f"{codigo}:{self.item}"
+        partes = trimestres(ini, fim)
+        if len(partes) > 1 and pesadas.tem(chave):
+            t.log(f"  empresa pesada nesta baixa: faço por trimestres ({len(partes)} partes)")
+            return self._por_partes(t, codigo, simular, partes)
+        res = self._baixar_periodo(t, codigo, simular, ini, fim)
+        info = getattr(self, "_info", {})
+        if (len(partes) > 1 and not simular and not info.get("ok")
+                and info.get("gerar_s", 0) >= LIMITE_PESADA_S):
+            pesadas.marcar(chave)
+            t.log(f"  o período inteiro não deu certo depois de {info['gerar_s'] // 60} min gerando — "
+                  f"refaço por trimestres e lembro esta empresa como pesada")
+            return f"período inteiro: {res} · por trimestres: " + self._por_partes(t, codigo, simular, partes)
+        return res
+
+    def _por_partes(self, t, codigo, simular, partes):
+        saidas = []
+        for a, b in partes:
+            t.log(f"  · trimestre {a:%d/%m/%Y} a {b:%d/%m/%Y}")
+            saidas.append(f"{a:%m/%Y}–{b:%m/%Y}: {self._baixar_periodo(t, codigo, simular, a, b)}")
+        return " | ".join(saidas)
+
+    def _baixar_periodo(self, t, codigo, simular, ini, fim):
+        self._info = {"ok": False, "gerar_s": 0}
         xis = self._abrir(t)
         self._marcar(t, xis, L_RADIO_PERIODO, self.radio_periodo)
         self._data(t, xis, L_DATA_INI, L_LER_INI, ini, "inicial")
@@ -243,6 +269,7 @@ class BaixarParcelas(Rotina):
         estavel_s = int(max(60, min(300, abrir_s / 4)))
         t.clicar_em(*_r(bx, B_GERAR), espera=1.5)
         t.log(f"  gerando os lançamentos contábeis... (pode demorar; espero até {paciencia // 60} min sem mudança)")
+        t0_gerar = time.time()
         # espera o Domínio terminar: totais iguais por 3 leituras seguidas, sem 'aguarde' na tela
         limite, iguais, ultimo, esperado = 3 * 3600, 0, None, 0
         while esperado < limite:
@@ -267,6 +294,7 @@ class BaixarParcelas(Rotina):
                 t.log(f"  ainda gerando... {esperado // 60} min{extra}")
         deb, cred = ultimo or (None, None)
         ok = deb is not None and cred is not None and deb == cred and deb > 0
+        self._info = {"ok": ok, "gerar_s": int(time.time() - t0_gerar)}
         if simular or not ok:
             foto = t.foto(f"{'simulacao' if simular else 'nao_gravado'}_{codigo}")
             t.log(f"  tela salva: {foto.name}")
@@ -310,6 +338,21 @@ class BaixarParcelas(Rotina):
             raise Parar("Depois de gravar, a tela 'Baixa de Parcelas' continuou aberta. Parei para conferir.")
         self._fechar_lista(t, xis)
         return f"baixado e gravado — débito = crédito = {deb:.2f}"
+
+
+LIMITE_PESADA_S = 20 * 60      # gerando há mais que isso e não deu certo: a empresa é "pesada"
+
+
+def trimestres(ini, fim):
+    """Divide o período em blocos de até 3 meses de calendário (01/01–31/03, 01/04–30/06…)."""
+    partes, a = [], ini
+    while a <= fim:
+        m = ((a.month - 1) // 3 + 1) * 3                  # último mês do trimestre de 'a'
+        ult = dt.date(a.year, m, calendar.monthrange(a.year, m)[1])
+        b = min(ult, fim)
+        partes.append((a, b))
+        a = b + dt.timedelta(days=1)
+    return partes
 
 
 TIPOS_BAIXA = (

@@ -106,7 +106,8 @@ def rotulo_computador(c):
 
 # ---------------------------- agendamentos ----------------------------
 CAMPOS_EDITAVEIS = ["nome", "rotina", "departamento", "fonte", "selecaoId", "selecaoNome", "codigos",
-                    "dias", "hora", "computador", "ativo", "simular", "competencia", "criadoPorNome"]
+                    "dias", "hora", "computador", "ativo", "simular", "competencia", "criadoPorNome",
+                    "criadoPorEmail", "passos"]
 
 
 def listar(usuario):

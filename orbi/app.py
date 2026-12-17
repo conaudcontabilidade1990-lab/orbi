@@ -23,6 +23,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from . import central, retomar, VERSAO, agenda, atualizacao, conta, estatisticas, portal, sessao
+from . import resumo_email, status_pc
 from . import config as cfgmod
 from .borda import Borda
 from .graficos import COR, Anel, Barras, contar, cor
@@ -153,6 +154,11 @@ class App:
 
     def log(self, msg, alvo="log"):
         self.fila.put((alvo, f"{dt.datetime.now():%H:%M:%S}  {msg}"))
+        if alvo == "log" and getattr(self, "rodando", False):
+            try:
+                status_pc.atualizar(etapa=str(msg)[:200])
+            except Exception:       # noqa: BLE001 — o painel nunca atrapalha a rotina
+                pass
 
     def _erro_interface(self, tipo, valor, tb):
         """Erro num clique/botão: registra no log e avisa (antes ficava escondido)."""
@@ -286,7 +292,7 @@ class App:
 
         self.nav = {}
         itens = [("executar", "▶   Executar"), ("empresas", "▤   Empresas"), ("agenda", "◷   Agenda"),
-                 ("painel", "▦   Painel")]
+                 ("painel", "▦   Painel"), ("computadores", "▣   Computadores")]
         if self.usuario.admin:
             itens.append(("calibrar", "⚙   Calibrar"))
         for chave, texto in itens:
@@ -335,6 +341,8 @@ class App:
         pg = self.paginas[chave]
         if chave == "painel":
             self._atualizar_painel()
+        if chave == "computadores":
+            self._atualizar_computadores()
         self._deslizar(pg, 0)
 
     def _deslizar(self, pg, i, passos=12):
@@ -444,6 +452,18 @@ class App:
         ctk.CTkButton(self.fr_pasta, text="…", width=36, height=32, corner_radius=8, fg_color=COR["borda"],
                       hover_color=COR["trilho"], text_color=COR["texto"], command=self._escolher_pasta_xml).pack(side="left")
 
+        self.fr_passos = ctk.CTkFrame(f, fg_color="transparent")
+        ctk.CTkLabel(self.fr_passos, text="ETAPAS", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
+        from .rotinas.sequencia import ORDEM, ROTULOS
+        marcados = set(self.cfg.get("sequencia_passos") or ORDEM)
+        self.var_passos = {}
+        for pid in ORDEM:
+            v = tk.BooleanVar(value=pid in marcados)
+            self.var_passos[pid] = v
+            ctk.CTkCheckBox(self.fr_passos, text=ROTULOS[pid], variable=v, font=fonte(12), text_color=COR["texto"],
+                            checkbox_width=18, checkbox_height=18, command=self._passos_mudaram
+                            ).pack(side="left", padx=(12, 0))
+
         self.fr_periodo = ctk.CTkFrame(f, fg_color="transparent")
         ctk.CTkLabel(self.fr_periodo, text="PERÍODO", font=fonte(12, "bold"), text_color=COR["suave"]).pack(side="left")
         hoje = dt.date.today()
@@ -520,9 +540,25 @@ class App:
         self.var_rotina.set(manter if manter in nomes else (nomes[0] if nomes else ""))
         self._descricao()
 
+    def _passos_mudaram(self):
+        ids = [p for p, v in self.var_passos.items() if v.get()]
+        self.cfg["sequencia_passos"] = ids
+        try:
+            cfgmod.salvar(self.cfg)
+        except OSError:
+            pass
+        self._descricao()
+
     def _descricao(self):
         r = self._rotina()
+        if r and r.id == "sequencia" and hasattr(self, "var_passos"):
+            r.definir_passos([p for p, v in self.var_passos.items() if v.get()])
         self.lbl_desc.configure(text=r.descricao if r else "")
+        if getattr(self, "_acoes_antes", None) is not None and hasattr(self, "fr_passos"):
+            if r and r.id == "sequencia":
+                self.fr_passos.pack(fill="x", pady=(0, 10), before=self._acoes_antes)
+            else:
+                self.fr_passos.pack_forget()
         if hasattr(self, "ent_comp"):
             usa = bool(r and r.usa_competencia)
             for en in self.ent_comp:
@@ -752,6 +788,11 @@ class App:
             if not self.rodando and time.time() - getattr(self, "_ultima_checagem_atualizacao", 0) > 1800:
                 self._ultima_checagem_atualizacao = time.time()
                 threading.Thread(target=self._checar_atualizacao, daemon=True).start()
+            if not self.rodando:
+                status_pc.atualizar(forcar=True, estado="parado", versao=VERSAO,
+                                    usuario=getattr(self.usuario, "email", "") if self.usuario else "")
+            if self.usuario and not self.rodando:
+                self._verificar_resumo_email()
             if self.usuario:
                 agora_s = time.time()
                 if agora_s - self._ultimo_sinal > 300:
@@ -763,6 +804,34 @@ class App:
         except Exception:
             self._erro_interface(*sys.exc_info())
         self.root.after(30000, self._relogio)
+
+    def _verificar_resumo_email(self):
+        """Resumo do dia por e-mail (no horário; ou na volta, se o computador estava desligado)."""
+        agora = dt.datetime.now()
+        ultimo = self.cfg.get("resumo_email_ultimo_dia", "")
+        atrasado = False
+        if self.cfg.get("resumo_email", True) and ultimo != agora.date().isoformat():
+            hoje0 = agora.replace(hour=0, minute=0, second=0).isoformat(timespec="seconds")
+            atrasado = any(r.get("quando", "") < hoje0 for rs in resumo_email.pendentes(agora).values() for r in rs)
+        if not (resumo_email.hora_de_enviar(self.cfg, agora, ultimo) or atrasado):
+            return
+        if getattr(self, "_resumo_em_andamento", False) or time.time() - getattr(self, "_resumo_tentativa", 0) < 1800:
+            return
+        self._resumo_em_andamento = True
+        self._resumo_tentativa = time.time()
+        u, pc = self.usuario, central.nome_computador()
+
+        def trabalho():
+            try:
+                resumo_email.enviar_pendentes(u, pc, self.log, agora)
+                if resumo_email.hora_de_enviar(self.cfg, agora, ultimo):
+                    self.cfg["resumo_email_ultimo_dia"] = agora.date().isoformat()
+                    cfgmod.salvar(self.cfg)
+            except Exception as e:      # noqa: BLE001
+                self.log(f"Resumo por e-mail: {e}")
+            finally:
+                self._resumo_em_andamento = False
+        self._em_thread(trabalho)
 
     def _verificar_agenda(self):
         este, agora = agenda.este_computador(), dt.datetime.now()
@@ -817,6 +886,8 @@ class App:
                 "Orbi — GERAÇÃO REAL", f"Executar agora \"{ag.get('nome')}\" em {len(empresas)} empresa(s), "
                                        "GERANDO DE VERDADE?", icon="warning"):
             return
+        if rot.id == "sequencia":
+            rot.definir_passos(ag.get("passos") or self.cfg.get("sequencia_passos"))
         rot.competencia = agenda.competencia_de(ag.get("competencia")) if rot.usa_competencia else None
         if rot.usa_pasta_xml:
             rot.pasta_base = self.cfg.get("pasta_xml") or self._pasta_xml_padrao()
@@ -940,6 +1011,98 @@ class App:
             ctk.CTkLabel(l, text=f"Empresa {reg.get('empresa')}{sim}\n{reg.get('quando', '')[11:16]} · "
                          f"{reg.get('rotina', '')[:28]}", font=fonte(11), text_color=COR["texto"],
                          justify="left", anchor="w").pack(side="left", fill="x")
+
+    # ------------------------------ página Computadores ------------------------------
+    def _pagina_computadores(self):
+        pg = ctk.CTkFrame(self.conteudo, fg_color="transparent")
+        corpo = ctk.CTkFrame(pg, fg_color="transparent")
+        corpo.pack(fill="both", expand=True, padx=26, pady=(22, 6))
+        topo = ctk.CTkFrame(corpo, fg_color="transparent")
+        topo.pack(fill="x")
+        self._titulo(topo, "Computadores", "O que cada computador com o Orbi está fazendo agora "
+                     "(atualiza sozinho a cada 15 s).")
+        self.lbl_comp_hora = ctk.CTkLabel(topo, text="", font=fonte(11), text_color=COR["suave"])
+        self.lbl_comp_hora.pack(anchor="e")
+        self.grade_comp = ctk.CTkScrollableFrame(corpo, fg_color="transparent")
+        self.grade_comp.pack(fill="both", expand=True, pady=(6, 0))
+        self.grade_comp.columnconfigure((0, 1), weight=1, uniform="pc")
+        return pg
+
+    def _atualizar_computadores(self):
+        if not hasattr(self, "grade_comp") or not self.grade_comp.winfo_exists():
+            return
+        if self.pagina_atual != "computadores":
+            return
+
+        def trabalho():
+            try:
+                dados = status_pc.ler_todos()
+            except Exception as e:      # noqa: BLE001
+                dados = e
+            self.root.after(0, lambda: self._mostrar_computadores(dados))
+        self._em_thread(trabalho)
+        if getattr(self, "_comp_after", None):
+            self.root.after_cancel(self._comp_after)
+        self._comp_after = self.root.after(15000, self._atualizar_computadores)
+
+    def _mostrar_computadores(self, dados):
+        if not self.grade_comp.winfo_exists():
+            return
+        for w in self.grade_comp.winfo_children():
+            w.destroy()
+        self.lbl_comp_hora.configure(text=f"Atualizado às {dt.datetime.now():%H:%M:%S}")
+        if isinstance(dados, Exception) or not dados:
+            msg = (f"Não consegui ler a pasta do servidor ({dados})." if isinstance(dados, Exception)
+                   else "Nenhum computador enviou a situação ainda (precisa estar no Orbi 0.18 ou mais novo "
+                        "e com acesso ao Z:\\Orbi).")
+            ctk.CTkLabel(self.grade_comp, text=msg, font=fonte(12), text_color=COR["suave"],
+                         wraplength=600).grid(row=0, column=0, columnspan=2, pady=30)
+            return
+        for k, (pc, d, online) in enumerate(dados):
+            c = self._cartao(self.grade_comp)
+            c.grid(row=k // 2, column=k % 2, sticky="nsew", padx=(0 if k % 2 == 0 else 8, 0), pady=(0, 10))
+            rodando = online and d.get("estado") == "rodando"
+            cor_est = COR["azul"] if rodando else (COR["sucesso"] if online else COR["suave"])
+            est = "Rodando" if rodando else ("Parado" if online else "Sem sinal")
+            cab = ctk.CTkFrame(c, fg_color="transparent")
+            cab.pack(fill="x", padx=16, pady=(12, 2))
+            ctk.CTkLabel(cab, text=pc, font=fonte(15, "bold"), text_color=COR["texto"]).pack(side="left")
+            ctk.CTkLabel(cab, text=f" {est} ", font=fonte(11, "bold"), text_color="#ffffff", fg_color=cor_est,
+                         corner_radius=8).pack(side="right")
+            sub = f"v{d.get('versao', '?')} · {d.get('usuario', '')}"
+            if not online and d.get("atualizado"):
+                sub += f" · último sinal {d['atualizado'][8:10]}/{d['atualizado'][5:7]} {d['atualizado'][11:16]}"
+            ctk.CTkLabel(c, text=sub, font=fonte(11), text_color=COR["suave"], anchor="w").pack(fill="x", padx=16)
+            if rodando:
+                n, i = d.get("n") or 0, d.get("i") or 0
+                txt = (f"{d.get('rotina', '')}{' · SIMULAÇÃO' if d.get('simular') else ''}"
+                       + (f" · agenda \"{d['agendamento']}\"" if d.get("agendamento") else ""))
+                ctk.CTkLabel(c, text=txt, font=fonte(12, "bold"), text_color=COR["texto"], anchor="w",
+                             wraplength=420, justify="left").pack(fill="x", padx=16, pady=(8, 0))
+                emp = f"Empresa {d.get('empresa', '')} {d.get('nome', '')}".strip()
+                ctk.CTkLabel(c, text=f"{emp} — {i} de {n}" if n else emp, font=fonte(12), text_color=COR["texto"],
+                             anchor="w", wraplength=420, justify="left").pack(fill="x", padx=16)
+                barra = ctk.CTkProgressBar(c, height=8, progress_color=COR["azul"])
+                barra.pack(fill="x", padx=16, pady=(6, 0))
+                barra.set(max(0.0, min(1.0, (i - 1) / n)) if n else 0)
+                etapa = re.sub(r"^\d\d:\d\d:\d\d\s+", "", d.get("etapa", "")).strip()
+                ctk.CTkLabel(c, text=etapa[:160], font=fonte(11), text_color=COR["suave"], anchor="w",
+                             wraplength=420, justify="left").pack(fill="x", padx=16, pady=(4, 0))
+            ult = d.get("ultimos") or []
+            if ult:
+                ctk.CTkLabel(c, text="Últimas empresas", font=fonte(12, "bold"), text_color=COR["texto"],
+                             anchor="w").pack(fill="x", padx=16, pady=(10, 2))
+            for r in ult[:6]:
+                l = ctk.CTkFrame(c, fg_color=COR["fundo"], corner_radius=8)
+                l.pack(fill="x", padx=12, pady=2)
+                st = r.get("status", "erro")
+                ctk.CTkLabel(l, text=STATUS_ICONE.get(st, "?"), width=20, height=20, corner_radius=10,
+                             fg_color=COR.get(st, COR["erro"]), text_color="#ffffff",
+                             font=fonte(10, "bold")).pack(side="left", padx=6, pady=4)
+                ctk.CTkLabel(l, text=f"{r.get('quando', '')[11:16]}  {r.get('empresa')}  {r.get('texto', '')[:90]}",
+                             font=fonte(11), text_color=COR["texto"], anchor="w", wraplength=380,
+                             justify="left").pack(side="left", fill="x", padx=(0, 6))
+            ctk.CTkFrame(c, height=8, fg_color="transparent").pack()
 
     # ------------------------------ página Calibrar ------------------------------
     def _pagina_calibrar(self):
@@ -1201,6 +1364,12 @@ class App:
         t = Tela(self.cfg, self.log, self.parar)
         resultados = []
         email = self.usuario.email
+        ag = self.agendamento_atual
+        # resumo por e-mail: quem criou o agendamento (na Agenda) ou quem iniciou a rotina
+        para = ((ag or {}).get("criadoPorEmail") or email or "").lower()
+        status_pc.atualizar(forcar=True, estado="rodando", rotina=rot.nome, simular=bool(simular), usuario=email,
+                            agendamento=(ag or {}).get("nome", ""), i=0, n=len(empresas), empresa="", nome="",
+                            inicio=dt.datetime.now().isoformat(timespec="seconds"), versao=VERSAO, etapa="começando")
         self.log(f"=== {rot.nome} | {len(empresas)} empresa(s) | {'SIMULAÇÃO' if simular else 'GERAÇÃO REAL'}"
                  f" | usuário: {email}")
         if rot.competencia:
@@ -1224,8 +1393,13 @@ class App:
         def registrar(cod, status, texto):
             self.fila.put(("resultado", (cod, status)))
             try:
-                estatisticas.registrar(email, rot.nome, cod, status, texto, simular)
+                estatisticas.registrar(email, rot.nome, cod, status, texto, simular, para=para)
             except OSError:
+                pass
+            try:
+                status_pc.resultado(cod, getattr(self, "nomes_exec", {}).get(cod, ""), status,
+                                    ("[simulação] " if simular else "") + str(texto))
+            except Exception:       # noqa: BLE001
                 pass
 
         try:
@@ -1237,6 +1411,7 @@ class App:
                 nome = getattr(self, "nomes_exec", {}).get(cod, "")
                 self.log(f"Empresa {cod}{' ' + nome if nome else ''} ({i}/{len(empresas)})")
                 self.fila.put(("progresso", (i, len(empresas), cod)))
+                status_pc.atualizar(forcar=True, i=i, n=len(empresas), empresa=cod, nome=nome)
                 t.avisos = []
                 try:
                     t.nome_esperado = nome
@@ -1324,6 +1499,9 @@ class App:
         self.log("===== RELATÓRIO =====")
         for l in linhas:
             self.log(l)
+        status_pc.atualizar(forcar=True, estado="parado", empresa="", nome="", i=0, n=0,
+                            fim=dt.datetime.now().isoformat(timespec="seconds"),
+                            etapa=f"terminou: {rot.nome} ({len(resultados)} empresa(s))")
         self.fila.put(("fim", ""))
 
     # ------------------------------ continuar de onde parou ------------------------------
