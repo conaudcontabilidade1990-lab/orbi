@@ -33,7 +33,7 @@ class Falsa(Rotina):
 
 class T:
     def log(self, m):
-        print("   ", m)
+        print("   ", str(m).encode("ascii", "replace").decode())
 
     def foto(self, n):
         return Path(n + ".png")
