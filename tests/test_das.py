@@ -123,3 +123,14 @@ r.ao_terminar([Resultado("704", "salva"), Resultado("12", "NÃO FEITA: A tela 'D
 txt = next((TMP / "Desktop" / "Simples Nacional" / "11.2026").glob("Não emitidas*.txt")).read_text("utf-8-sig")
 assert "12 - OUTRA EMPRESA LTDA - A tela 'DAS' não abriu." in txt, txt
 print("ok: lista de não emitidas")
+
+# ---- Central de Soluções: bloqueio da Receita e certificado valem para todas as empresas ----
+import datetime as _dt  # noqa: E402
+from orbi.rotinas import das as _das  # noqa: E402
+assert "18h" in _das._problema_geral("impedido por protecao captcha. comportamento de robo bloqueado no periodo")
+assert "certificado" in _das._problema_geral("o(s) contador(es) x nao possui(em) certificado digital instalado")
+assert _das._problema_geral("hcaptcha marque a caixa") == ""
+e = _das.EmitirDas()
+assert e.aviso_antes(_dt.datetime(2026, 12, 17, 10, 0)) and not e.aviso_antes(_dt.datetime(2026, 12, 17, 19, 0))
+assert not e.aviso_antes(_dt.datetime(2026, 12, 19, 10, 0))      # sábado
+print("ok: bloqueio da Receita e aviso de horário")

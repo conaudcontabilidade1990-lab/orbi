@@ -907,9 +907,24 @@ def _curto(txt, n=60):
 
 def _explicar(txt):
     """Texto do erro em linguagem do dia a dia (o original vai junto, resumido)."""
+    import unicodedata
+
+    def sem_acento(x):
+        return "".join(c for c in unicodedata.normalize("NFKD", x.lower()) if not unicodedata.combining(c))
     t = str(txt or "")
-    b = t.lower()
+    b = sem_acento(t)
     dicas = [
+        # Central de Soluções da Domínio
+        ("captcha", "A Receita bloqueou o acesso robotizado ao PGDAS (08:00 às 18:00). Rode o DAS depois das 18h."),
+        ("certificado digital", "Problema com o certificado digital do contador no Domínio."),
+        ("carregando p", "O PGDAS ficou carregando: costuma ser uma mensagem escondida da Receita (dados da empresa "
+                         "ou procuração). Tente de novo mais tarde e confira a procuração."),
+        ("volume", "O Domínio não aguentou o volume do período; o Orbi tenta mês a mês."),
+        ("período fechado", "O período está fechado ou fora do Período de Trabalho da empresa no Domínio."),
+        ("não foram regerados", "Alguns lançamentos não foram regerados: confira o relatório do Domínio (coluna "
+                                "Motivo)."),
+        ("relacao de acumulador", "Falta relacionar o acumulador ao CFOP/CST na Configuração de Importação."),
+        ("descompactar", "O Domínio não conseguiu abrir o arquivo .zip (corrompido ou com senha)."),
         ("empresa ativa não ficou", "O Domínio não trocou para esta empresa (código não encontrado ou tela ocupada)."),
         ("não abriu", "Uma janela do Domínio não abriu a tempo."),
         ("nao abriu", "Uma janela do Domínio não abriu a tempo."),
@@ -920,6 +935,6 @@ def _explicar(txt):
         ("pasta", "Problema com a pasta dos arquivos."),
         ("tempo", "O Domínio demorou mais do que o limite de espera."),
     ]
-    frase = next((d for k, d in dicas if k in b), "")
+    frase = next((d for k, d in dicas if sem_acento(k) in b), "")
     resumo = _curto(t, 170)
     return f"{frase} ({resumo})" if frase else resumo or "Erro sem descrição."

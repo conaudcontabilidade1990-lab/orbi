@@ -5,6 +5,8 @@ marcadas ("Não regerar lançamentos alterados manualmente" e "... conciliados")
 Saídas e Serviços; Baixas e Seleção desmarcadas. Regerar -> espera (pode demorar muito) -> Gravar ->
 espera (pode demorar). Nunca clica duas vezes em Regerar nem em Gravar.
 """
+import calendar
+import datetime as dt
 import time
 
 from .. import dominio as d
@@ -34,6 +36,29 @@ NADA = ("nenhum", "nao ha", "nao existe", "nao foram encontrad", "nao possui")
 PERGUNTA = ("deseja", "confirma")
 # perguntas que só abrem relatório/visualização: responde Não (senão abre uma tela e trava a rodada)
 PERGUNTA_NAO = ("visualiz", "imprimir", "exibir", "ver os", "listar")
+# Central de Soluções da Domínio (códigos 655, 12675, 13630, 10094):
+# - "Existem lançamentos contábeis que não foram regerados": não é erro da rodada, mas precisa conferência
+NAO_REGERADOS = ("nao foram regerad", "nao foi regerad")
+# - erros de volume de dados: regerar um intervalo grande pode travar; a solução é mês a mês
+ERRO_VOLUME = ("erro ao criar processo", "classe da janela", "registrando a classe")
+# - período fechado / fora do período de trabalho: configuração da empresa no Domínio (não insistir)
+ERRO_PERIODO = ("data de fechamento", "inferior a data", "periodo de trabalho", "periodo fechado")
+MESES_DE_UMA_VEZ = 3     # acima disso regera mês a mês (recomendação da Central de Soluções)
+
+
+class ErroVolume(Parar):
+    """O Domínio não aguentou o volume do período: dá para tentar de novo em pedaços menores."""
+
+
+def meses(ini, fim):
+    """[(primeiro dia, último dia)] de cada mês entre ini e fim."""
+    out, a, m = [], ini.year, ini.month
+    while (a, m) <= (fim.year, fim.month):
+        p = dt.date(a, m, 1)
+        u = dt.date(a, m, calendar.monthrange(a, m)[1])
+        out.append((max(p, ini), min(u, fim)))
+        a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    return out
 
 
 def _trecho(msg, chaves):
@@ -59,7 +84,8 @@ class RegerarLancamentos(Rotina):
     usa_competencia = True
     descricao = ("Utilitários > Regerar > Lançamentos Contábeis: período da competência de/até, opções 'não "
                  "regerar alterados manualmente' e 'conciliados', lançamentos de Entradas, Saídas e Serviços; "
-                 "Regerar, espera, Gravar, espera. Em simulação confere a tela e fecha sem regerar.")
+                 "Regerar, espera, Gravar, espera. Períodos de mais de 3 meses (ou se o Domínio reclamar do volume) "
+                 "são regerados mês a mês. Em simulação confere a tela e fecha sem regerar.")
 
     # ---- tela ----
     def _abrir(self, t):
@@ -130,6 +156,12 @@ class RegerarLancamentos(Rotina):
             t.dormir(3)
             msg = self._mensagem(t, base)
             if msg:
+                if any(p in msg for p in NAO_REGERADOS) and isinstance(getattr(t, "avisos", None), list) \
+                        and not any("não foram regerados" in a for a in t.avisos):
+                    t.avisos.append("alguns lançamentos não foram regerados (contas alteradas à mão, conciliados "
+                                    "ou cadastro sem conta) — confira o relatório 'Lançamentos contábeis que não "
+                                    "foram regerados', coluna Motivo")
+                    t.foto(f"regerar_{etapa}_nao_regerados")
                 if any(p in msg for p in PERGUNTA):
                     if any(p in msg for p in PERGUNTA_NAO):
                         t.log(f"  pergunta do Domínio: '…{_trecho(msg, PERGUNTA)}…' — respondo Não")
@@ -153,6 +185,14 @@ class RegerarLancamentos(Rotina):
                     t.teclas("enter")
                     t.dormir(1.0)
                     return "ok"
+                if any(p in msg for p in ERRO_VOLUME):
+                    t.foto(f"regerar_{etapa}_volume")
+                    raise ErroVolume(f"O Domínio não aguentou o volume ao {etapa}: '…{_trecho(msg, ERRO_VOLUME)}…'")
+                if any(p in msg for p in ERRO_PERIODO):
+                    t.foto(f"regerar_{etapa}_periodo")
+                    raise Parar(f"Período fechado ou fora do Período de Trabalho no Domínio ('…{_trecho(msg, ERRO_PERIODO)}"
+                                "…'). Confira Controle > Fechamento e Controle > Período de Trabalho da empresa. "
+                                "Deixei a mensagem na tela.")
                 if "erro" in msg or "atencao" in msg or "aviso" in msg:
                     t.foto(f"regerar_{etapa}_mensagem")
                     raise Parar(f"Mensagem inesperada ao {etapa}: '{msg[:160]}'. Deixei a mensagem na tela.")
@@ -171,12 +211,9 @@ class RegerarLancamentos(Rotina):
                 raise Parar(f"O Domínio não terminou de {etapa} em {limite // 3600} h. Não cliquei em nada.")
 
     # ---- por empresa ----
-    def executar_empresa(self, t, codigo, simular):
-        d.trazer_para_frente(t)
-        d.trocar_empresa(t, codigo)
-        ini, fim = periodo_da_competencia(self.competencia)
-        xis = self._abrir(t)
-
+    def _regerar(self, t, codigo, ini, fim, simular):
+        """Uma passada completa na tela: abre, preenche, Regerar, Gravar e fecha."""
+        xis = _janela(t) or self._abrir(t)
         t.log(f"  tela Regerar aberta ([X] em {xis[0]},{xis[1]})")
         self._data(t, xis, R_DATA_INI, (R_TXT_INI, R_LER_INI), ini, "inicial")
         self._data(t, xis, R_DATA_FIM, (R_TXT_FIM, R_LER_FIM), fim, "final")
@@ -210,3 +247,39 @@ class RegerarLancamentos(Rotina):
         if xis2:
             t.clicar_em(*_r(xis2, R_FECHAR), espera=1.0)
         return f"regerado e gravado ({periodo})"
+
+    def _mes_a_mes(self, t, codigo, ini, fim, simular):
+        partes = meses(ini, fim)
+        feitos, nada = [], 0
+        for k, (a, b) in enumerate(partes, 1):
+            t.log(f"  mês {k} de {len(partes)}: {a:%m/%Y}")
+            res = self._regerar(t, codigo, a, b, simular)
+            if res.startswith("nada"):
+                nada += 1
+            else:
+                feitos.append(f"{a:%m/%Y}")
+            if simular:          # em simulação basta conferir a tela uma vez
+                return res.replace(")", f"; seria mês a mês: {len(partes)} meses)")
+        if not feitos:
+            return f"nada para regerar ({ini:%d/%m/%Y} a {fim:%d/%m/%Y}, mês a mês)"
+        return (f"regerado e gravado mês a mês ({ini:%d/%m/%Y} a {fim:%d/%m/%Y}: {len(feitos)} mês(es)"
+                + (f", {nada} sem nada" if nada else "") + ")")
+
+    def executar_empresa(self, t, codigo, simular):
+        d.trazer_para_frente(t)
+        d.trocar_empresa(t, codigo)
+        ini, fim = periodo_da_competencia(self.competencia)
+        if len(meses(ini, fim)) > MESES_DE_UMA_VEZ:
+            t.log(f"  período longo ({len(meses(ini, fim))} meses): regero mês a mês, como recomenda a Central "
+                  "de Soluções da Domínio")
+            return self._mes_a_mes(t, codigo, ini, fim, simular)
+        try:
+            return self._regerar(t, codigo, ini, fim, simular)
+        except ErroVolume as e:
+            if len(meses(ini, fim)) == 1:
+                raise Parar(f"{e}. Mesmo com um mês só — tente com o Domínio recém-aberto ou com 'Utilização de "
+                            "Recursos da Máquina: Mínimo' na tela Regerar.") from e
+            t.log(f"  {e} — tento de novo mês a mês")
+            t.teclas("enter")
+            t.dormir(2.0)
+            return self._mes_a_mes(t, codigo, ini, fim, simular)

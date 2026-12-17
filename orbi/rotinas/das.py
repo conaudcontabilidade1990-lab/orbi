@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .. import dominio as d
 from .. import importacao as imp
-from ..tela import Parar, Pular
+from ..tela import Parar, PararRodada, Pular
 from .base import Rotina
 
 MENU_RELATORIOS = ["livros", "informativos", "guias", "impostos", "acompanhamentos", "estoque", "cadastrais",
@@ -97,6 +97,25 @@ def _janela(t, *trechos):
     return None
 
 
+# mensagens que valem para todas as empresas (Central de Soluções da Domínio)
+PROBLEMAS_GERAIS = (
+    (("impedido por protecao captcha", "comportamento de robo"),
+     "A Receita bloqueou a emissão robotizada do PGDAS (proteção Captcha, das 08:00 às 18:00). As demais "
+     "empresas dariam o mesmo erro: rode o DAS depois das 18h (dá para agendar na Agenda)."),
+    (("nao possui certificado digital instalado", "nao possuem certificado digital instalado",
+      "nao possui(em) certificado"),
+     "O certificado digital do contador não está instalado/informado (Controle > Contadores > Certificado "
+     "Digital e Gerenciador de Certificados do Domínio Web). Corrija e rode de novo."),
+)
+
+
+def _problema_geral(texto):
+    for chaves, explicacao in PROBLEMAS_GERAIS:
+        if any(k in texto for k in chaves):
+            return explicacao
+    return ""
+
+
 class EmitirDas(Rotina):
     id = "emitir_das"
     departamento = "fiscal"
@@ -107,6 +126,16 @@ class EmitirDas(Rotina):
                  "PGDAS-D e salva em Área de trabalho\\Simples Nacional\\MM.AAAA\\EMPRESA - DAS - MM-AAAA.pdf. "
                  "Em simulação vai até a pergunta de salvar e gerar a guia, tira foto do resumo e responde Não. "
                  "Qualquer erro numa empresa pula só ela; no fim grava 'Não emitidas - data.txt' na pasta do mês.")
+
+    def aviso_antes(self, agora):
+        # Central de Soluções (Domínio, códigos 11211 e 9693): a Receita bloqueia o acesso robotizado ao
+        # PGDAS das 08:00 às 18:00 ("Impedido por proteção Captcha"); a recomendação é emitir fora desse
+        # horário (por exemplo às 19h, pela Agenda).
+        if agora.weekday() < 5 and 8 <= agora.hour < 18:
+            return ("DAS: a Receita costuma bloquear a emissão robotizada do PGDAS das 08:00 às 18:00 (Central "
+                    "de Soluções da Domínio). Se aparecer o bloqueio, o Orbi para a rodada. Melhor agendar para "
+                    "depois das 18h na Agenda.")
+        return ""
 
     # ---- pasta ----
     def _pasta_local(self, ano, mes):
@@ -275,6 +304,15 @@ class EmitirDas(Rotina):
                     t.dormir(2.0)
                 respondeu_guia = True
                 continue
+
+            # 5b) problemas que valem para TODAS as empresas (Central de Soluções da Domínio): não adianta
+            #     pular para a próxima — para a rodada com a explicação
+            geral = _problema_geral(txt + " " + (t.ler((W // 2 - 380, H // 2 - 220, 760, 440), fator=2)
+                                                  if "captcha" in txt or "certificado" in txt else ""))
+            if geral:
+                t.foto(f"das_{mes:02d}{ano}_bloqueio")
+                t.teclas("enter")
+                raise PararRodada(geral)
 
             # 6) qualquer outra tela de atenção/advertência/aviso: Sim/Yes/OK.
             #    O título ("Atenção") vem cinza e o OCR nem sempre lê: reconhece pela dupla de botões

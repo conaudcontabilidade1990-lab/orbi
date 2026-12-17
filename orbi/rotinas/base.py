@@ -23,6 +23,10 @@ class Rotina:
 
     pula_em_erro = False          # True: erro numa empresa só pula ela e segue até o fim (nunca para a rodada)
 
+    def aviso_antes(self, agora):
+        """Texto de alerta mostrado antes de uma geração real (ex.: horário ruim). Vazio: nada a avisar."""
+        return ""
+
     def ao_terminar(self, resultados, nomes, simular, log):
         """Chamado no fim da rodada (mesmo interrompida), com a lista de Resultado."""
 

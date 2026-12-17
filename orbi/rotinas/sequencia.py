@@ -8,7 +8,7 @@ a do fechamento: importar XML → gerar parcelas → baixar parcelas → regerar
 - ao_etapa(codigo, etapa, estado, texto): avisa a tela de cada etapa (linha do tempo e Visão do mês).
 """
 from .. import dominio as d
-from ..tela import Parar, Pular
+from ..tela import Parar, PararRodada, Pular
 from .base import Resultado, Rotina
 
 ORDEM = ("importar_xml", "parcelas_todas", "baixas_todas", "regerar_lancamentos", "emitir_das")
@@ -71,6 +71,9 @@ class Sequencia(Rotina):
         if r.usa_pasta_xml:
             r.pasta_base = self.pasta_base
 
+    def aviso_antes(self, agora):
+        return " ".join(a for a in (r.aviso_antes(agora) for r in self.etapas()) if a)
+
     def _avisar(self, codigo, etapa, estado, texto=""):
         if self.ao_etapa:
             try:
@@ -92,7 +95,7 @@ class Sequencia(Rotina):
             try:
                 res = r.executar_empresa(t, codigo, simular)
             except Parar as e:
-                if r.id != "emitir_das" or isinstance(e, Pular):
+                if r.id != "emitir_das" or isinstance(e, (Pular, PararRodada)):
                     self._avisar(codigo, r.id, "erro", str(e))
                     raise
                 t.foto(f"das_{codigo}")

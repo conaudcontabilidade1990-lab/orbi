@@ -109,3 +109,52 @@ t = Tela()
 res = r.executar_empresa(t, "1", True)
 assert "SIMULAÇÃO" in res and rg.R_REGERAR not in t.cl and rg.R_GRAVAR not in t.cl, res
 print("ok: simulação não regera")
+
+# ---- Central de Soluções: período longo mês a mês; erro de volume tenta de novo mês a mês ----
+import datetime as _dt  # noqa: E402
+assert rg.meses(_dt.date(2026, 1, 1), _dt.date(2026, 3, 31)) == [
+    (_dt.date(2026, 1, 1), _dt.date(2026, 1, 31)), (_dt.date(2026, 2, 1), _dt.date(2026, 2, 28)),
+    (_dt.date(2026, 3, 1), _dt.date(2026, 3, 31))]
+
+
+class TelaVarias(Tela):
+    """Volta ao estado inicial quando a tela é aberta de novo (uma passada por mês)."""
+
+    def __init__(self, volume_uma_vez=False, **k):
+        super().__init__(**k)
+        self.volume = volume_uma_vez
+        self.regerados = 0
+
+    def clicar_em(self, x, y, espera=None):
+        o = self.off(x, y)
+        if o == rg.R_DATA_INI and self.estado in ("fechado", "gravado"):
+            self.estado = "parado"
+        if o == rg.R_REGERAR:
+            self.regerados += 1
+        super().clicar_em(x, y, espera)
+
+    def ler(self, regiao, **k):
+        if self.volume and self.estado == "regerando" and self.passos > 2 and not \
+                (isinstance(regiao, tuple) and regiao[2] in (82, 68)):
+            return "erro ao criar processo"
+        return super().ler(regiao, **k)
+
+    def teclas(self, *k):
+        if k == ("enter",) and self.volume and self.estado == "regerando":
+            self.volume, self.estado = False, "parado"
+        super().teclas(*k)
+
+
+r.competencia = ((2026, 1), (2026, 6))          # 6 meses: mês a mês direto
+t = TelaVarias()
+res = r.executar_empresa(t, "1", False)
+print(res)
+assert "mês a mês" in res and t.regerados == 6 and t.cl.count(rg.R_GRAVAR) == 6, (res, t.regerados)
+print("ok: período longo regerado mês a mês")
+
+r.competencia = ((2026, 9), (2026, 10))         # 2 meses, mas o Domínio reclama do volume
+t = TelaVarias(volume_uma_vez=True)
+res = r.executar_empresa(t, "1", False)
+print(res)
+assert "mês a mês" in res and t.regerados == 3, (res, t.regerados)
+print("ok: erro de volume tenta de novo mês a mês")

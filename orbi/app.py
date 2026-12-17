@@ -28,7 +28,7 @@ from . import config as cfgmod
 from .borda import Borda
 from .graficos import COR, Anel, Barras, contar, cor
 from .rotinas import ROTINAS, Resultado
-from .tela import Cancelado, Parar, Pular, Tela
+from .tela import Cancelado, Parar, PararRodada, Pular, Tela
 from .tela_executar import ExecutarMixin
 from . import comandos, historico_mes
 
@@ -728,6 +728,9 @@ class App(ExecutarMixin):
             rot.pasta_base = self.cfg.get("pasta_xml") or self._pasta_xml_padrao()
         if getattr(rot, "usa_periodo", False):
             rot.periodo = None                     # na Agenda, o período é o da competência (meses inteiros)
+        alerta = rot.aviso_antes(dt.datetime.now()) if not simular else ""
+        if alerta:
+            self.log(f"Agenda: atenção — {alerta}")
         self.nomes_exec = nomes
         self.agendamento_atual = ag
         self.mostrar("executar")
@@ -1205,6 +1208,9 @@ class App(ExecutarMixin):
         if not simular:
             amostra = "\n".join(f"  {c} {self.nomes_exec.get(c, '')[:40]}" for c in empresas[:8])
             mais = f"\n  … e mais {len(empresas) - 8}" if len(empresas) > 8 else ""
+            alerta = rot.aviso_antes(dt.datetime.now())
+            if alerta:
+                comp_txt += f"\n\n⚠ {alerta}"
             if not messagebox.askyesno(
                     "Orbi — GERAÇÃO REAL",
                     f"{rot.nome}\nEmpresas ({origem}): {len(empresas)}\n\n{amostra}{mais}{comp_txt}\n\nIniciar a GERAÇÃO REAL?",
@@ -1321,6 +1327,17 @@ class App(ExecutarMixin):
                     continue
                 except Cancelado:
                     raise
+                except PararRodada as e:
+                    # vale para todas as empresas (ex.: Receita bloqueando robôs): para a rodada inteira
+                    img = t.foto(f"parada_{cod}")
+                    resultados.append(Resultado(cod, f"PARADO: {e} (tela salva: {img.name})", False))
+                    self.log(f"!! PAREI A RODADA: {e}")
+                    registrar(cod, "erro", str(e), img, ini)
+                    try:
+                        rot.depois_do_erro(t)
+                    except Exception:       # noqa: BLE001
+                        pass
+                    break
                 except Exception as e:
                     if type(e).__name__ == "FailSafeException":
                         raise

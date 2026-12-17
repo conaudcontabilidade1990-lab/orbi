@@ -28,6 +28,11 @@ class Pular(Parar):
     a rotina registra o erro e segue para a próxima."""
 
 
+class PararRodada(Parar):
+    """Problema que vale para todas as empresas (ex.: Receita bloqueando robôs, certificado ausente):
+    não adianta seguir para a próxima — a rodada para e explica o motivo."""
+
+
 class Cancelado(Exception):
     """O usuário clicou em Parar."""
 
