@@ -315,9 +315,14 @@ class App(ExecutarMixin):
                      anchor="w").pack(fill="x")
         ctk.CTkLabel(rodape, text=("Administrador · " if self.usuario.admin else "Operador · ") + self.usuario.email,
                      font=fonte(11), text_color=COR["suave"], anchor="w", wraplength=190, justify="left").pack(fill="x")
+        self.bt_atualizar = ctk.CTkButton(rodape, text="↻  Procurar atualização", height=32, corner_radius=8,
+                                          font=fonte(12), fg_color="transparent", border_width=1,
+                                          border_color=COR["borda"], text_color=COR["texto"],
+                                          hover_color=COR["trilho"], command=self.procurar_atualizacao)
+        self.bt_atualizar.pack(fill="x", pady=(10, 0))
         ctk.CTkButton(rodape, text="Sair", height=32, corner_radius=8, font=fonte(12),
                       fg_color="transparent", border_width=1, border_color=COR["borda"],
-                      text_color=COR["texto"], hover_color=COR["trilho"], command=self._sair).pack(fill="x", pady=(10, 0))
+                      text_color=COR["texto"], hover_color=COR["trilho"], command=self._sair).pack(fill="x", pady=(6, 0))
 
         self.area = ctk.CTkFrame(self.base, fg_color="transparent")
         self.area.pack(side="left", fill="both", expand=True)
@@ -1492,6 +1497,57 @@ class App(ExecutarMixin):
         except Exception as e:
             atualizacao.ERRO = f"ao aplicar {versao}: {type(e).__name__}: {e}"[:200]
             self.log(f"Não foi possível atualizar agora: {e}")
+
+    def procurar_atualizacao(self):
+        """Botão "Procurar atualização": procura agora; se houver versão nova, baixa, fecha e reabre já
+        atualizado (sem esperar os 30 min)."""
+        if self.rodando:
+            messagebox.showinfo("Orbi", "Há uma rotina rodando. Procure a atualização quando ela terminar.")
+            return
+        if getattr(self, "_checando_atualizacao", False):
+            return
+        self._checando_atualizacao = True
+        self.bt_atualizar.configure(state="disabled", text="Procurando…")
+
+        def fim(texto=None, aviso=None):
+            def f():
+                try:
+                    self.bt_atualizar.configure(state="normal", text="↻  Procurar atualização")
+                except tk.TclError:
+                    pass
+                if texto:
+                    self.lbl_status.configure(text=texto)
+                if aviso:
+                    messagebox.showinfo("Orbi", aviso)
+            self.fila.put(("chamar", f))
+
+        def trabalho():
+            try:
+                achou = atualizacao.verificar()
+            except Exception as e:      # noqa: BLE001
+                self._checando_atualizacao = False
+                fim(aviso=f"Não consegui procurar a atualização agora:\n{type(e).__name__}: {e}")
+                return
+            self._ultima_checagem_atualizacao = time.time()
+            if not achou:
+                self._checando_atualizacao = False
+                fim(texto=f"Você já está na versão mais nova ({VERSAO}).",
+                    aviso=f"Você já está na versão mais nova (v{VERSAO}).")
+                return
+            versao, url = achou
+            if not atualizacao.eh_executavel():
+                self._checando_atualizacao = False
+                fim(aviso=f"Há uma versão nova (v{versao}), mas a atualização automática só funciona no Orbi.exe.")
+                return
+            self.log(f"Atualizando para a versão {versao} (pelo botão Procurar atualização)...")
+            self.fila.put(("status", f"Baixando a versão {versao}… o Orbi vai fechar e abrir de novo sozinho."))
+            try:
+                atualizacao.aplicar(url, lambda m: self.fila.put(("status", f"Atualização {versao}: {m}")))
+            except Exception as e:      # noqa: BLE001
+                self._checando_atualizacao = False
+                atualizacao.ERRO = f"ao aplicar {versao}: {type(e).__name__}: {e}"[:200]
+                fim(aviso=f"Não foi possível atualizar para a v{versao}:\n{e}")
+        self._em_thread(trabalho)
 
     def _fechar(self):
         if self.cfg.get("bandeja", True) and self.tray and self.usuario:
