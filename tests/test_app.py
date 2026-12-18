@@ -176,8 +176,8 @@ assert "Gerar parcelas — Entradas" in a.om_rot.cget("values"), a.om_rot.cget("
 a.txt_emp.delete("1.0", "end"); a.txt_emp.insert("1.0", "611 665")
 a.var_simular.set(True)
 a.bt_iniciar.invoke()
-fim = time.time() + 15
-while time.time() < fim and (a.rodando or time.time() < fim - 13):
+fim = time.time() + 60
+while time.time() < fim and (a.rodando or time.time() < fim - 58):
     root.update(); time.sleep(0.03)
 esperar(root, 0.8)
 log = a.txt_log.get("1.0", "end")
@@ -197,14 +197,16 @@ def _exec(t, c, s):
     return "sem notas sem parcelas"
 for r in ROTINAS:
     r.executar_empresa = _exec
+    r.usa_dominio = False        # sem Domínio no teste: não tenta limpar a tela entre as tentativas
 a.txt_emp.delete("1.0", "end"); a.txt_emp.insert("1.0", "9 665")
 a.bt_iniciar.invoke()
-fim = time.time() + 15
-while time.time() < fim and (a.rodando or time.time() < fim - 13):
+fim = time.time() + 60
+while time.time() < fim and (a.rodando or time.time() < fim - 58):
     root.update(); time.sleep(0.03)
 esperar(root, 0.5)
 log = a.txt_log.get("1.0", "end")
 assert "9: PULADA" in log and "665: sem notas sem parcelas" in log, log[-500:]
+assert "2ª tentativa" in log, log[-800:]
 # erro numa empresa (Parar): pula ela e segue até o fim; a pendente aparece no fim da rodada
 def _exec2(t, c, s):
     if c == "8":
@@ -215,8 +217,8 @@ for r in ROTINAS:
 a._ver_exec("config")
 a.txt_emp.delete("1.0", "end"); a.txt_emp.insert("1.0", "8 665")
 a.bt_iniciar.invoke()
-fim = time.time() + 15
-while time.time() < fim and (a.rodando or time.time() < fim - 13):
+fim = time.time() + 60
+while time.time() < fim and (a.rodando or time.time() < fim - 58):
     root.update(); time.sleep(0.03)
 esperar(root, 0.5)
 log = a.txt_log.get("1.0", "end")
