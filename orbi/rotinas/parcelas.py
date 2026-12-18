@@ -13,6 +13,10 @@ from ..tela import Parar, Pular
 from .base import Rotina
 
 
+class ListaVazia(Exception):
+    """A busca não trouxe notas (a mensagem 'Não foram encontrados registros' veio atrasada)."""
+
+
 class GerarParcelas(Rotina):
     precisa_regioes = ("campo_parcelas",)
 
@@ -50,6 +54,10 @@ class GerarParcelas(Rotina):
         if r != "lista":
             raise Parar("A busca não terminou no tempo limite (nem lista, nem mensagem). Nada foi gerado.")
         t.dormir(0.6)  # deixa a lista terminar de desenhar antes do Todos
+        # a mensagem de lista vazia às vezes chega depois das linhas da grade aparecerem
+        if any(x in t.ler("mensagem") for x in d.MSG["vazio"]):
+            t.clicar("btn_ok_vazio", espera=0.4)
+            return "vazio"
         return "lista"
 
     def _ler_campo(self, t, regiao, esperado, tentativas=3):
@@ -68,6 +76,10 @@ class GerarParcelas(Rotina):
         texto = t.aguardar(lambda: (lambda x: x if "quantidade de parcelas" in x else "")(t.ler("dialogo_gerar")), 8) \
             or t.ler("dialogo_gerar")
         if "vencimento" not in texto or "quantidade de parcelas" not in texto:
+            if any(x in texto + " " + t.ler("mensagem") for x in d.MSG["vazio"]):
+                # lista vazia (a mensagem veio atrasada): OK e nada a gerar
+                t.clicar("btn_ok_vazio", espera=0.4)
+                raise ListaVazia("Não foram encontrados registros")
             raise Parar(f"O diálogo de geração não apareceu como esperado (lido: '{texto[:120]}').")
         t.clicar("venc_dropdown", espera=0.5)
         t.clicar("venc_informar", espera=0.5)
@@ -177,7 +189,11 @@ class GerarParcelas(Rotina):
             d.fechar_janela(t)
             return "sem notas sem parcelas"
 
-        self._configurar_dialogo(t)
+        try:
+            self._configurar_dialogo(t)
+        except ListaVazia:
+            d.fechar_janela(t)
+            return "sem notas sem parcelas"
         if simular:
             t.foto(f"simulacao_{codigo}")
             t.clicar("dlg_cancelar", espera=0.5)
@@ -272,6 +288,13 @@ class GerarParcelasEntradas(GerarParcelas):
         d.fechar_janela(t)
         d.abrir_gerar_parcelas(t, self.ponto_menu, self.palavra_titulo)
 
+    def _dialogo_ou_vazio(self, t, dias):
+        try:
+            self._configurar_dialogo(t, dias)
+            return True
+        except ListaVazia:
+            return False
+
     def _cancelar_dialogo_aberto(self, t):
         self._fechar_dialogo_apos_gerar(t)
 
@@ -285,8 +308,7 @@ class GerarParcelasEntradas(GerarParcelas):
         feitos = []
 
         # 1) acumulador 2554 — 25 dias
-        if self._busca_2554(t) == "lista":
-            self._configurar_dialogo(t, self.DIAS_2554)
+        if self._busca_2554(t) == "lista" and self._dialogo_ou_vazio(t, self.DIAS_2554):
             if simular:
                 t.foto(f"simulacao_{codigo}_2554")
                 t.clicar("dlg_cancelar", espera=0.5)
@@ -302,8 +324,7 @@ class GerarParcelasEntradas(GerarParcelas):
 
         # 2) demais acumuladores — 1 dia
         self._reabrir(t)
-        if self._buscar(t) == "lista":
-            self._configurar_dialogo(t, self.dias)
+        if self._buscar(t) == "lista" and self._dialogo_ou_vazio(t, self.dias):
             if simular:
                 t.foto(f"simulacao_{codigo}_demais")
                 t.clicar("dlg_cancelar", espera=0.5)

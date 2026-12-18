@@ -120,6 +120,10 @@ def _parecido(lido, codigo):
     return len(dif) == 1 and frozenset(dif[0]) in _PARECIDOS
 
 
+# avisos só informativos (botão OK) que podem ficar na frente de uma janela: responder OK não grava nada
+AVISOS_SO_OK = ("deve selecionar uma parc", "voce deve selecionar", "nao foram encontrados registros")
+
+
 def fechar_janelas_abertas(t):
     """Fecha TODAS as janelas internas abertas no Domínio antes de trocar de empresa: com qualquer
     janela aberta o Domínio recusa a troca ("terá que fechar todas as janelas abertas")."""
@@ -155,6 +159,13 @@ def fechar_janelas_abertas(t):
         if fechou:
             continue
         aviso = t.ler("mensagem")
+        # aviso só de OK que ficou na frente (ex.: "Você deve selecionar uma parcela"): OK é seguro
+        if any(k in aviso for k in AVISOS_SO_OK) and "aviso_ok" not in cancelou:
+            cancelou.add("aviso_ok")
+            t.log(f"  aviso do Domínio que ficou aberto: '{aviso[:80]}' — respondo OK")
+            t.teclas("enter")
+            t.dormir(1.0)
+            continue
         # a tela 'Baixa de Parcelas' (sobra de uma rodada interrompida) não fecha pelo X: usa o Cancelar dela
         x, y = botoes[0]
         if (x, y) not in cancelou and ("baixa de" in nome or "lancamentos contabeis" in aviso):
@@ -383,7 +394,9 @@ def fechar_janela(t):
     t.clicar("fechar_janela", espera=0.3)
     if t.aguardar(fechou, 3):
         return
-    if "quantidade de parcelas" in t.ler("dialogo_gerar"):
+    if any(x in t.ler("mensagem") for x in MSG["vazio"]):
+        t.clicar("btn_ok_vazio", espera=0.6)          # "Não foram encontrados registros" esquecido: OK
+    elif "quantidade de parcelas" in t.ler("dialogo_gerar"):
         t.clicar("dlg_cancelar", espera=0.6)
     elif "busca avan" in t.ler("ba_titulo"):
         t.clicar("ba_cancelar", espera=0.6)

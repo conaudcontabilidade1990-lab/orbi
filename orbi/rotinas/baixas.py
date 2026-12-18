@@ -253,7 +253,13 @@ class BaixarParcelas(Rotina):
             bx = t.aguardar(lambda: imp._janela(t, "baixa de"), 30, intervalo=0.5)
             esperado += 30
             if not bx:
-                m = t.ler("mensagem")
+                m = t.ler("mensagem") + " " + t.ler((W // 2 - 300, H // 2 - 150, 600, 300))
+                # lista vazia: o Domínio avisa "Você deve selecionar uma parcela" (só OK) — nada a baixar
+                if "deve selecionar" in m or "selecionar uma parc" in m:
+                    t.teclas("enter")
+                    t.dormir(0.6)
+                    self._fechar_lista(t, xis)
+                    return f"sem parcelas em aberto de {ini:%d/%m/%Y} a {fim:%d/%m/%Y}"
                 if "selecione" in m or "nenhuma parcela" in m:
                     raise Parar(f"O Domínio avisou depois do {self.botao}: '{m[:120]}'. Não respondi nada.")
                 t.log(f"  aguardando a tela 'Baixa de Parcelas' abrir... {esperado // 60} min {esperado % 60} s")
@@ -292,6 +298,20 @@ class BaixarParcelas(Rotina):
             if esperado % 300 == 0:
                 extra = "" if lidos else f" (ainda não consegui ler os totais: {getattr(self, '_ultimo_bruto', '')})"
                 t.log(f"  ainda gerando... {esperado // 60} min{extra}")
+                if not lidos and esperado >= 600:
+                    # 10 min sem ler nada: confere o que há na tela (foto para conferência, janela ainda
+                    # aberta?, aviso só de OK na frente?)
+                    if esperado == 600:
+                        t.log(f"  foto da tela para conferência: {t.foto(f'baixa_sem_totais_{codigo}').name}")
+                    meio = t.ler((W // 2 - 320, H // 2 - 170, 640, 340), fator=2)
+                    if any(k in meio for k in d.AVISOS_SO_OK):
+                        t.log(f"  aviso do Domínio na frente: '{meio[:100]}' — respondo OK")
+                        t.teclas("enter")
+                        t.dormir(1.0)
+                    elif not imp._janela(t, "baixa de") and not t.ocupado():
+                        t.foto(f"baixa_sumiu_{codigo}")
+                        raise Parar("A tela 'Baixa de Parcelas' sumiu enquanto gerava (sem eu clicar em nada). "
+                                    f"Na tela: '{meio[:120]}'. Confira se a baixa foi gravada.")
         deb, cred = ultimo or (None, None)
         ok = deb is not None and cred is not None and deb == cred and deb > 0
         self._info = {"ok": ok, "gerar_s": int(time.time() - t0_gerar)}
