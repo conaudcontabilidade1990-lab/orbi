@@ -583,8 +583,10 @@ class ExecutarMixin:
             self.borda.progresso(0, len(empresas), f"{rot.nome} · começando…")
         except Exception as e:
             self.log(f"(borda azul indisponível: {e})")
+        self._ultimo_log = self._ultimo_drenar = time.time()
         self.root.after(1000, self._tique)
         self.root.after(5000, self._vigiar_comando)
+        threading.Thread(target=self._vigia, daemon=True).start()
         self._em_thread(lambda: self._executar_seguro(rot, empresas, simular))
 
     def _tique(self):

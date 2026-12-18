@@ -288,6 +288,7 @@ class BaixarParcelas(Rotina):
         # enquanto gera, os lançamentos entram aos poucos e débito = crédito o tempo todo: só considera
         # pronto quando os totais ficam parados por um bom tempo (mín. 1 min, até 5 min em empresa grande)
         estavel_s = int(max(60, min(300, abrir_s / 4)))
+        self._regerou = False
         t.clicar_em(*_r(bx, B_GERAR), espera=1.5)
         t.log(f"  gerando os lançamentos contábeis... (pode demorar; espero até {paciencia // 60} min sem mudança)")
         t0_gerar = time.time()
@@ -308,6 +309,15 @@ class BaixarParcelas(Rotina):
             # sem conseguir ler os totais, não desiste (cancelar com o Domínio gerando atrapalha tudo):
             # segue esperando até o limite
             lidos = deb is not None and cred is not None
+            # zerado e parado há 60 s logo no começo: o clique no Gerar pode não ter pegado (Domínio remoto
+            # às vezes só ativa a janela). Gerar de novo com nada gerado não duplica nada.
+            if (lidos and deb == 0 and cred == 0 and iguais * 2 >= 60 and esperado <= 300
+                    and not getattr(self, "_regerou", False)):
+                self._regerou = True
+                t.log("  totais zerados e parados: o clique no Gerar pode não ter pegado — clico de novo")
+                t.clicar_em(*_r(bx, B_GERAR), espera=1.5)
+                iguais = 0
+                continue
             if (pronto and iguais * 2 >= estavel_s) or (lidos and iguais * 2 >= paciencia):
                 break
             if esperado % 300 == 0:
@@ -346,8 +356,22 @@ class BaixarParcelas(Rotina):
 
         W, H = t.cfg["resolucao"]
         inicio, aviso, sumiu = time.time(), 300, 0
+        # no Domínio remoto o 1º clique às vezes só ativa a janela e o Gravar não acontece: se a tela de baixa
+        # continuar igual e o Domínio parado (sem ampulheta) por 90 s, clica no Gravar de novo (até 2 vezes).
+        # Se já estivesse gravando, a tela teria fechado ou o Domínio estaria ocupado.
+        igual_desde, anterior, recliques = time.time(), None, 0
         while True:
             m = t.ler("mensagem") + " | " + t.ler((W // 2 - 320, H // 2 - 170, 640, 340), fator=2)
+            if m != anterior or t.ocupado():
+                igual_desde, anterior = time.time(), m
+            elif (recliques < 2 and time.time() - igual_desde >= 90 and imp._janela(t, "baixa de")
+                  and not any(k in m for k in ("deseja", "?", "atencao", "aviso", "erro"))):
+                recliques += 1
+                t.log(f"  a tela de baixa continua igual há 90 s e o Domínio está parado — clico no Gravar de novo "
+                      f"({recliques}ª vez)")
+                t.foto(f"regravar_{recliques}")
+                t.clicar_em(*_r(bx, B_GRAVAR), espera=1.0)
+                igual_desde = time.time()
             if ("lancamento" in m or "baixa" in m) and any(k in m for k in ("realizad", "gravad", "sucesso")):
                 t.log("  Domínio confirmou a gravação")
                 t.teclas("enter")

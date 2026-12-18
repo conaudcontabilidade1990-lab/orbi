@@ -161,7 +161,14 @@ class App(ExecutarMixin):
         threading.Thread(target=alvo, daemon=True).start()
 
     def log(self, msg, alvo="log"):
-        self.fila.put((alvo, f"{dt.datetime.now():%H:%M:%S}  {msg}"))
+        linha = f"{dt.datetime.now():%H:%M:%S}  {msg}"
+        if alvo == "log":
+            # o arquivo é gravado na hora, mesmo que a janela do Orbi esteja ocupada/travada
+            self._ultimo_log = time.time()
+            self._gravar_log(linha)
+            self.fila.put(("log_tela", linha))
+        else:
+            self.fila.put((alvo, linha))
         if alvo == "log" and getattr(self, "rodando", False):
             try:
                 status_pc.atualizar(etapa=str(msg)[:200])
@@ -1055,13 +1062,16 @@ class App(ExecutarMixin):
 
     # ------------------------------ fila de mensagens ------------------------------
     def _drenar(self):
+        self._ultimo_drenar = time.time()
         while True:
             try:
                 alvo, msg = self.fila.get_nowait()
             except queue.Empty:
                 break
             try:
-                if alvo == "login_ok":
+                if alvo == "log_tela":
+                    self._escrever("log", msg, arquivo=False)
+                elif alvo == "login_ok":
                     self._login_ok(*msg)
                 elif alvo == "login_erro":
                     self._login_erro(msg)
@@ -1123,7 +1133,7 @@ class App(ExecutarMixin):
                 self._erro_interface(*sys.exc_info())
         self.root.after(60, self._drenar)
 
-    def _escrever(self, alvo, msg):
+    def _escrever(self, alvo, msg, arquivo=True):
         if alvo == "log" and self.rodando and getattr(self, "lbl_agora_etapa", None) is not None:
             try:
                 limpo = re.sub(r"^\d\d:\d\d:\d\d\s+", "", msg).strip(" ->▸")
@@ -1140,12 +1150,19 @@ class App(ExecutarMixin):
                 w.configure(state="disabled")
         except tk.TclError:
             pass
-        try:
-            cfgmod.PASTA_LOGS.mkdir(parents=True, exist_ok=True)
-            with open(cfgmod.PASTA_LOGS / f"orbi_{dt.date.today():%Y%m%d}.log", "a", encoding="utf-8") as arq:
-                arq.write(msg + "\n")
-        except OSError:
-            pass
+        if arquivo:
+            self._gravar_log(msg)
+
+    _trava_log = threading.Lock()
+
+    def _gravar_log(self, msg):
+        with self._trava_log:
+            try:
+                cfgmod.PASTA_LOGS.mkdir(parents=True, exist_ok=True)
+                with open(cfgmod.PASTA_LOGS / f"orbi_{dt.date.today():%Y%m%d}.log", "a", encoding="utf-8") as arq:
+                    arq.write(msg + "\n")
+            except OSError:
+                pass
         central.linha(f"orbi_{dt.date.today():%Y%m%d}.log", msg)
 
     def _abrir(self, caminho, criar=False):
@@ -1253,6 +1270,7 @@ class App(ExecutarMixin):
 
     def _executar(self, rot, empresas, simular):
         t = Tela(self.cfg, self.log, self.parar)
+        self._tela_atual = t
         resultados = []
         email = self.usuario.email
         ag = self.agendamento_atual
@@ -1553,6 +1571,30 @@ class App(ExecutarMixin):
         except Exception as e:
             atualizacao.ERRO = f"ao aplicar {versao}: {type(e).__name__}: {e}"[:200]
             self.log(f"Não foi possível atualizar agora: {e}")
+
+    def _vigia(self):
+        """Roda numa thread à parte enquanto a rotina roda: anota no registro quando a janela do Orbi
+        para de responder ou quando a rotina fica muito tempo sem dar notícia (com foto da tela)."""
+        avisou_ui = avisou_rot = 0
+        while self.rodando:
+            time.sleep(30)
+            agora = time.time()
+            ui = agora - getattr(self, "_ultimo_drenar", agora)
+            if ui > 180 and agora - avisou_ui > 600:
+                avisou_ui = agora
+                self._gravar_log(f"{dt.datetime.now():%H:%M:%S}  !! a janela do Orbi não responde há {int(ui // 60)} min "
+                                 "(a rotina continua; se a janela não voltar, feche e abra o Orbi e use 'Continuar')")
+            rotina = agora - getattr(self, "_ultimo_log", agora)
+            if rotina > 25 * 60 and agora - avisou_rot > 25 * 60:
+                avisou_rot = agora
+                nome = ""
+                try:
+                    t = getattr(self, "_tela_atual", None)
+                    nome = t.foto("sem_noticias").name if t else ""
+                except Exception:       # noqa: BLE001
+                    pass
+                self._gravar_log(f"{dt.datetime.now():%H:%M:%S}  !! a rotina está há {int(rotina // 60)} min sem dar "
+                                 f"notícia{' — foto da tela: ' + nome if nome else ''}")
 
     def _recuperar_tela(self, t, rot):
         """Deixa o Domínio pronto de novo (avisos de OK, janelas abertas). True se conseguiu."""
