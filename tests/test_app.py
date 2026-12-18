@@ -17,6 +17,18 @@ from PIL import ImageGrab  # noqa: E402
 
 from orbi import app as appmod, conta, estatisticas, sessao  # noqa: E402
 
+
+def _erro_no_teste(self, tipo, valor, tb):
+    """No teste, erro da janela aparece no log do CI e falha na hora (a caixa de erro travaria o teste)."""
+    import os
+    import traceback
+    traceback.print_exception(tipo, valor, tb)
+    sys.stdout.flush()
+    os._exit(3)
+
+
+appmod.App._erro_interface = _erro_no_teste
+
 PRINTS = Path(__file__).resolve().parents[1] / "prints"
 PRINTS.mkdir(exist_ok=True)
 sessao.apagar()
