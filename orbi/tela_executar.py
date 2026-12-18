@@ -719,11 +719,14 @@ class ExecutarMixin:
                 img = ctk.CTkImage(im, size=(w, int(w * im.height / max(1, im.width))))
         except Exception:       # noqa: BLE001
             img = None
-        self._prob_img = img
-        self.lbl_prob_foto.configure(image=img, text="" if img else "")
-        if img:
-            self.lbl_prob_foto.pack(fill="x", padx=12, pady=6, before=self.lbl_prob_nota)
-        else:
+        try:
+            if img:
+                self._prob_imgs = (getattr(self, "_prob_imgs", ()) + (img,))[-3:]   # mantém viva a imagem em uso
+                self.lbl_prob_foto.configure(image=img, text="")
+                self.lbl_prob_foto.pack(fill="x", padx=12, pady=6, before=self.lbl_prob_nota)
+            else:
+                self.lbl_prob_foto.pack_forget()
+        except tk.TclError:
             self.lbl_prob_foto.pack_forget()
         outros = len(erros) - 1
         self.lbl_prob_nota.configure(text="Já segui para a próxima empresa; ela fica na lista do fim para rodar de "

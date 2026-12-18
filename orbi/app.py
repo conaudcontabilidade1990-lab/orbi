@@ -180,6 +180,8 @@ class App(ExecutarMixin):
         import traceback
         texto = "".join(traceback.format_exception(tipo, valor, tb))
         self._escrever("log", f"{dt.datetime.now():%H:%M:%S}  !! Erro na janela: {tipo.__name__}: {valor}\n{texto}")
+        if getattr(self, "rodando", False):
+            return      # com rotina rodando, não abre caixa de erro (ela travaria a tela até alguém clicar)
         try:
             messagebox.showerror("Orbi", f"Ocorreu um erro e a ação não foi concluída:\n\n{tipo.__name__}: {valor}\n\n"
                                          "Os detalhes ficaram no registro (pasta de logs).")
