@@ -201,14 +201,25 @@ class BaixarParcelas(Rotina):
         if len(partes) > 1 and pesadas.tem(chave):
             t.log(f"  empresa pesada nesta baixa: faço por trimestres ({len(partes)} partes)")
             return self._por_partes(t, codigo, simular, partes)
-        res = self._baixar_periodo(t, codigo, simular, ini, fim)
+        try:
+            res = self._baixar_periodo(t, codigo, simular, ini, fim)
+        except Parar:
+            info = getattr(self, "_info", {})
+            if len(partes) > 1 and not simular and info.get("abrir_s", 0) >= LIMITE_ABRIR_S:
+                pesadas.marcar(chave)
+                t.log("  empresa marcada como pesada: da próxima vez esta baixa vai por trimestres")
+            raise
         info = getattr(self, "_info", {})
-        if (len(partes) > 1 and not simular and not info.get("ok")
-                and info.get("gerar_s", 0) >= LIMITE_PESADA_S):
+        demorou = max(info.get("gerar_s", 0), info.get("abrir_s", 0))
+        if (len(partes) > 1 and not simular and not info.get("ok") and demorou >= LIMITE_PESADA_S):
             pesadas.marcar(chave)
-            t.log(f"  o período inteiro não deu certo depois de {info['gerar_s'] // 60} min gerando — "
+            t.log(f"  o período inteiro não deu certo depois de {demorou // 60} min — "
                   f"refaço por trimestres e lembro esta empresa como pesada")
             return f"período inteiro: {res} · por trimestres: " + self._por_partes(t, codigo, simular, partes)
+        if len(partes) > 1 and not simular and info.get("abrir_s", 0) >= LIMITE_PESADA_S:
+            pesadas.marcar(chave)
+            t.log(f"  a tela de baixa levou {info['abrir_s'] // 60} min para abrir: da próxima vez faço esta "
+                  "empresa por trimestres")
         return res
 
     def _por_partes(self, t, codigo, simular, partes):
@@ -246,10 +257,10 @@ class BaixarParcelas(Rotina):
 
         t.clicar_em(*_r(xis, L_TODOS), espera=0.6)
         t.clicar_em(*_r(xis, L_PAGAR), espera=1.0)
-        # com muitas parcelas o Domínio demora para montar a tela de baixa: espera (até 30 min)
+        # com muitas parcelas o Domínio demora para montar a tela de baixa (já levou 24 min): espera até 90 min
         bx, esperado = None, 0
         inicio_pagar = __import__("time").time()
-        while not bx and esperado < 1800:
+        while not bx and esperado < LIMITE_ABRIR_S:
             bx = t.aguardar(lambda: imp._janela(t, "baixa de"), 30, intervalo=0.5)
             esperado += 30
             if not bx:
@@ -262,11 +273,15 @@ class BaixarParcelas(Rotina):
                     return f"sem parcelas em aberto de {ini:%d/%m/%Y} a {fim:%d/%m/%Y}"
                 if "selecione" in m or "nenhuma parcela" in m:
                     raise Parar(f"O Domínio avisou depois do {self.botao}: '{m[:120]}'. Não respondi nada.")
-                t.log(f"  aguardando a tela 'Baixa de Parcelas' abrir... {esperado // 60} min {esperado % 60} s")
+                if esperado <= 300 or esperado % 120 == 0:
+                    t.log(f"  aguardando a tela 'Baixa de Parcelas' abrir... {esperado // 60} min {esperado % 60} s")
         if not bx:
-            raise Parar(f"A tela 'Baixa de Parcelas' não abriu em 30 min depois do {self.botao}.")
+            self._info = {"ok": False, "gerar_s": 0, "abrir_s": esperado}
+            raise Parar(f"A tela 'Baixa de Parcelas' não abriu em {LIMITE_ABRIR_S // 60} min depois do "
+                        f"{self.botao} (período grande demais para o Domínio).")
 
         abrir_s = __import__("time").time() - inicio_pagar
+        self._abrir_s = abrir_s
         # quanto mais parcelas, mais demora: o tempo que a tela levou para abrir dá a medida.
         # Com totais zerados/diferentes, só desiste depois de max(10 min, 3x esse tempo) sem mudança.
         paciencia = int(max(600, 3 * abrir_s))
@@ -314,7 +329,7 @@ class BaixarParcelas(Rotina):
                                     f"Na tela: '{meio[:120]}'. Confira se a baixa foi gravada.")
         deb, cred = ultimo or (None, None)
         ok = deb is not None and cred is not None and deb == cred and deb > 0
-        self._info = {"ok": ok, "gerar_s": int(time.time() - t0_gerar)}
+        self._info = {"ok": ok, "gerar_s": int(time.time() - t0_gerar), "abrir_s": int(getattr(self, "_abrir_s", 0))}
         if simular or not ok:
             foto = t.foto(f"{'simulacao' if simular else 'nao_gravado'}_{codigo}")
             t.log(f"  tela salva: {foto.name}")
@@ -360,6 +375,7 @@ class BaixarParcelas(Rotina):
         return f"baixado e gravado — débito = crédito = {deb:.2f}"
 
 
+LIMITE_ABRIR_S = 90 * 60       # espera máxima para a tela 'Baixa de Parcelas' abrir depois do Pagar/Receber
 LIMITE_PESADA_S = 20 * 60      # gerando há mais que isso e não deu certo: a empresa é "pesada"
 
 

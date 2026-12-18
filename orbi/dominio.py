@@ -155,7 +155,8 @@ def fechar_janelas_abertas(t):
         return lambda: not any(abs(bx - x) < 8 and abs(by - y) < 8 for bx, by in t.botoes_fechar("area_janelas"))
 
     cancelou = set()
-    for _ in range(10):
+    esperou_ocupado = 0
+    for _ in range(80):
         botoes = t.botoes_fechar("area_janelas")
         if not botoes:
             return
@@ -187,6 +188,16 @@ def fechar_janelas_abertas(t):
             t.log("  é a tela 'Baixa de Parcelas' que ficou aberta: clicando em Cancelar (nada é gravado)")
             t.clicar_em(x - 45, y + 79, espera=1.0)
             t.aguardar(sumiu(x, y), 10, intervalo=0.5)
+            continue
+        # sem pergunta na tela (ex.: lista de parcelas): o Domínio ainda está processando e não responde ao X.
+        # Espera ele terminar em vez de desistir (até 60 min), tentando fechar a cada minuto.
+        pergunta = any(k in aviso for k in ("deseja", "?", "confirma", "atencao", "aviso", "erro"))
+        if not pergunta and esperou_ocupado < 60:
+            esperou_ocupado += 1
+            if esperou_ocupado == 1 or esperou_ocupado % 5 == 0:
+                t.log(f"  a janela '{nome[:40] or '(sem título)'}' não responde: o Domínio ainda está ocupado — "
+                      f"espero ({esperou_ocupado} min)")
+            t.dormir(60)
             continue
         raise Parar(f"A janela '{nome[:60]}' não fechou" + (f" (o Domínio perguntou: '{aviso[:120]}')" if aviso else "")
                     + ". Não respondi nada; feche-a e rode de novo.")
