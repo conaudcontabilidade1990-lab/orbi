@@ -52,6 +52,11 @@ STATUS_ROTULO = {"sucesso": "Sucesso", "advertencia": "Advertências", "erro": "
 STATUS_ICONE = {"sucesso": "✓", "advertencia": "!", "erro": "✕"}
 
 
+# erros de cadastro/dados: tentar de novo na mesma rodada não muda nada
+ERROS_DE_DADOS = ("período fechado", "periodo fechado", "fora do período", "período de trabalho",
+                  "não achei o período", "débito", "certificado", "não é optante", "nao optante")
+
+
 class App(ExecutarMixin):
     def __init__(self, root):
         self.root = root
@@ -1077,6 +1082,8 @@ class App(ExecutarMixin):
                     self.exec_pulos = dict(msg)
                     for c, m in msg.items():
                         self.lt.pular_checagem(c, m)
+                elif alvo == "desfazer":
+                    self._desfazer_empresa(msg)
                 elif alvo == "chamar":
                     msg()
                 elif alvo == "parar_remoto":
@@ -1296,35 +1303,31 @@ class App(ExecutarMixin):
             if rot.usa_dominio and empresas:
                 t.dormir(3)
                 t.conferir_resolucao()
-            seguidas = 0
             pula_sempre = getattr(rot, "pula_em_erro", False)
-            for i, cod in enumerate(empresas, 1):
+
+            def fazer(i, n, cod, rotulo=""):
+                """Uma empresa. Devolve 'ok', 'erro' (vale tentar de novo), 'erro_dados' (não adianta) ou
+                'parar' (problema que vale para todas)."""
                 nome = getattr(self, "nomes_exec", {}).get(cod, "")
-                self.log(f"Empresa {cod}{' ' + nome if nome else ''} ({i}/{len(empresas)})")
-                self.fila.put(("progresso", (i, len(empresas), cod)))
+                if rotulo:
+                    resultados[:] = [r for r in resultados if r.empresa != cod]
+                    self.fila.put(("desfazer", cod))
+                self.log(f"Empresa {cod}{' ' + nome if nome else ''}{rotulo} ({i}/{n})")
+                self.fila.put(("progresso", (i, n, cod)))
                 if rot.id != "sequencia":
                     self.fila.put(("etapa", (cod, rot.id, "rodando", "")))
-                status_pc.atualizar(forcar=True, i=i, n=len(empresas), empresa=cod, nome=nome)
+                status_pc.atualizar(forcar=True, i=i, n=n, empresa=cod, nome=nome)
                 t.avisos = []
                 ini = time.time()
                 try:
                     t.nome_esperado = nome
                     res = rot.executar_empresa(t, cod, simular)
                     st = "advertencia" if t.avisos else "sucesso"
-                    resultados.append(Resultado(cod, res + (f" (avisos: {'; '.join(t.avisos)})" if t.avisos else "")))
+                    texto = res + (f" (avisos: {'; '.join(t.avisos)})" if t.avisos else "")
+                    resultados.append(Resultado(cod, texto))
                     self.log(f"  -> {res}")
-                    registrar(cod, st, res + (f" (avisos: {'; '.join(t.avisos)})" if t.avisos else ""), ini=ini)
-                except Pular as e:
-                    img = t.foto(f"pulada_{cod}")
-                    resultados.append(Resultado(cod, f"PULADA: {e} (tela salva: {img.name})", False))
-                    self.log(f"  !! PULADA: {e}")
-                    registrar(cod, "erro", str(e), img, ini)
-                    seguidas += 1
-                    if seguidas >= 3 and not pula_sempre:
-                        self.log("!! 3 empresas seguidas não puderam ser acessadas — parei para conferir "
-                                 "(o Domínio pode ter fechado ou travado).")
-                        break
-                    continue
+                    registrar(cod, st, texto, ini=ini)
+                    return "ok"
                 except Cancelado:
                     raise
                 except PararRodada as e:
@@ -1337,7 +1340,7 @@ class App(ExecutarMixin):
                         rot.depois_do_erro(t)
                     except Exception:       # noqa: BLE001
                         pass
-                    break
+                    return "parar"
                 except Exception as e:
                     if type(e).__name__ == "FailSafeException":
                         raise
@@ -1346,22 +1349,58 @@ class App(ExecutarMixin):
                     # erro numa empresa: anota, tira a foto, limpa a tela e segue para a próxima
                     img = t.foto(f"pulada_{cod}")
                     motivo = str(e) if isinstance(e, Parar) else f"{type(e).__name__}: {e}"
-                    resultados.append(Resultado(cod, f"NÃO FEITA: {motivo} (tela salva: {img.name})", False))
-                    self.log(f"  !! NÃO FEITA (sigo para a próxima): {motivo}")
+                    rot_txt = "PULADA" if isinstance(e, Pular) else "NÃO FEITA"
+                    resultados.append(Resultado(cod, f"{rot_txt}: {motivo} (tela salva: {img.name})", False))
+                    self.log(f"  !! {rot_txt} (sigo para a próxima): {motivo}")
                     registrar(cod, "erro", motivo, img, ini)
                     try:
-                        rot.depois_do_erro(t)      # a troca da próxima empresa fecha as janelas que sobrarem
+                        rot.depois_do_erro(t)
+                        if rot.usa_dominio:
+                            from . import dominio
+                            dominio.limpar_tela(t)     # aviso de OK esquecido não trava a próxima empresa
                     except Cancelado:
                         raise
                     except Exception as e2:      # noqa: BLE001 — limpeza é só tentativa
                         self.log(f"  (limpeza depois do erro falhou: {e2})")
+                    b = motivo.lower()
+                    if any(k in b for k in ERROS_DE_DADOS):
+                        return "erro_dados"
+                    return "erro"
+
+            seguidas, recuperacoes, retentar, parou = 0, 0, [], False
+            for i, cod in enumerate(empresas, 1):
+                r = fazer(i, len(empresas), cod)
+                if r == "parar":
+                    parou = True
+                    break
+                if r in ("erro", "erro_dados"):
+                    if r == "erro" and not pula_sempre:
+                        retentar.append(cod)
                     seguidas += 1
-                    if seguidas >= 5 and not pula_sempre:
-                        self.log("!! 5 empresas seguidas com erro — parei para conferir (o Domínio pode ter "
-                                 "fechado ou travado).")
+                    if seguidas >= 3 and not pula_sempre:
+                        if recuperacoes < 3 and self._recuperar_tela(t, rot):
+                            recuperacoes += 1
+                            seguidas = 0
+                            self.log("  3 erros seguidos: limpei a tela do Domínio e sigo")
+                            continue
+                        self.log("!! 3 empresas seguidas com erro e não consegui deixar o Domínio pronto — parei "
+                                 "(o Domínio pode ter fechado ou travado).")
+                        parou = True
                         break
-                    continue
-                seguidas = 0
+                else:
+                    seguidas = 0
+            # 2ª tentativa automática: a maioria dos erros é passageira (tela lenta, aviso esquecido)
+            limite = max(5, len(empresas) * 3 // 10)
+            if not parou and retentar and len(retentar) <= limite and not self.parar.is_set():
+                self.log(f"=== 2ª tentativa automática em {len(retentar)} empresa(s) com erro: "
+                         f"{' '.join(retentar)}")
+                if rot.usa_dominio:
+                    self._recuperar_tela(t, rot)
+                for j, cod in enumerate(retentar, 1):
+                    if fazer(j, len(retentar), cod, " · 2ª tentativa") == "parar":
+                        break
+            elif retentar and len(retentar) > limite:
+                self.log(f"(sem 2ª tentativa: {len(retentar)} empresas com erro é muito — vale conferir o Domínio)")
         except Cancelado:
             self.log("Interrompido pelo botão Parar.")
         except Parar as e:
@@ -1514,6 +1553,22 @@ class App(ExecutarMixin):
         except Exception as e:
             atualizacao.ERRO = f"ao aplicar {versao}: {type(e).__name__}: {e}"[:200]
             self.log(f"Não foi possível atualizar agora: {e}")
+
+    def _recuperar_tela(self, t, rot):
+        """Deixa o Domínio pronto de novo (avisos de OK, janelas abertas). True se conseguiu."""
+        if not rot.usa_dominio:
+            return True
+        from . import dominio
+        try:
+            dominio.limpar_tela(t)
+            dominio.trazer_para_frente(t)
+            dominio.fechar_janelas_abertas(t)
+            return True
+        except Cancelado:
+            raise
+        except Exception as e:      # noqa: BLE001
+            self.log(f"  (não consegui limpar a tela do Domínio: {e})")
+            return False
 
     def procurar_atualizacao(self):
         """Botão "Procurar atualização": procura agora; se houver versão nova, baixa, fecha e reabre já

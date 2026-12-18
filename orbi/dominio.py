@@ -121,7 +121,21 @@ def _parecido(lido, codigo):
 
 
 # avisos só informativos (botão OK) que podem ficar na frente de uma janela: responder OK não grava nada
-AVISOS_SO_OK = ("deve selecionar uma parc", "voce deve selecionar", "nao foram encontrados registros")
+AVISOS_SO_OK = ("deve selecionar uma parc", "voce deve selecionar", "nao foram encontrados registros",
+                "registros com estas caracteristicas", "nao possui parametros informado")
+
+
+def limpar_tela(t, vezes=4):
+    """Responde OK aos avisos só informativos que ficaram na frente (não grava nada)."""
+    W, H = t.cfg["resolucao"]
+    for _ in range(vezes):
+        txt = t.ler("mensagem") + " " + t.ler((W // 2 - 320, H // 2 - 170, 640, 340), fator=2)
+        k = next((k for k in AVISOS_SO_OK if k in txt), None)
+        if not k:
+            return
+        t.log(f"  aviso do Domínio na frente ('…{k}…') — respondo OK")
+        t.teclas("enter")
+        t.dormir(1.0)
 
 
 def fechar_janelas_abertas(t):

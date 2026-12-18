@@ -687,6 +687,21 @@ class ExecutarMixin:
             self._mostrar_problema(d)
         self._eta_texto()
 
+    def _desfazer_empresa(self, cod):
+        """2ª tentativa: tira o resultado anterior da empresa dos contadores, da lista e da linha do tempo."""
+        antes = next((r for r in getattr(self, "exec_res", []) if r["cod"] == cod), None)
+        if not antes:
+            return
+        self.exec_res.remove(antes)
+        st = antes["status"]
+        if self.num_exec.get(st):
+            self.num_exec[st] -= 1
+            self.cont_exec[st].configure(text=str(self.num_exec[st]))
+        self.feitos_exec = max(0, self.feitos_exec - 1)
+        for c, _ in self.exec_cols:
+            self.lt.cel[(cod, c)] = {"estado": "aguardando"}
+        self.lt.desenhar()
+
     def _mostrar_problema(self, d):
         erros = [r for r in self.exec_res if r["status"] == "erro"]
         nome = f" · {d['nome'][:30]}" if d.get("nome") else ""
@@ -923,6 +938,10 @@ def _explicar(txt):
         ("período fechado", "O período está fechado ou fora do Período de Trabalho da empresa no Domínio."),
         ("não foram regerados", "Alguns lançamentos não foram regerados: confira o relatório do Domínio (coluna "
                                 "Motivo)."),
+        ("fora do periodo de trabalho", "Lançamento fora do Período de Trabalho da empresa (Controle > Período de "
+                                        "Trabalho no Domínio)."),
+        ("conta debito igual", "Conta débito igual à conta crédito no cadastro do acumulador/fornecedor."),
+        ("nao possui parametros", "A empresa não tem os parâmetros da Contabilidade configurados no Domínio."),
         ("relacao de acumulador", "Falta relacionar o acumulador ao CFOP/CST na Configuração de Importação."),
         ("descompactar", "O Domínio não conseguiu abrir o arquivo .zip (corrompido ou com senha)."),
         ("empresa ativa não ficou", "O Domínio não trocou para esta empresa (código não encontrado ou tela ocupada)."),
