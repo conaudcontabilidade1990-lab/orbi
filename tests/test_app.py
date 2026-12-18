@@ -8,6 +8,9 @@ import tkinter as tk
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import faulthandler  # noqa: E402
+sys.stdout.reconfigure(line_buffering=True)
+faulthandler.dump_traceback_later(420, exit=True)     # se travar, mostra onde (todas as threads) e sai
 
 import customtkinter as ctk  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
