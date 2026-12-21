@@ -5,7 +5,8 @@ import time
 from .tela import Parar, Pular
 
 MSG = {
-    "vazio": ["foram encontrados", "encontrados registros", "estas caracteristicas"],
+    # o OCR às vezes corta ou troca o fim da palavra ("encontrad", "encontrad0s"): usa o radical
+    "vazio": ["nao foram encontrad", "encontrados registros", "estas caracteristicas", "registros com estas"],
     "certeza": ["tem certeza", "certeza"],
     "sucesso": ["com sucesso", "geradas com"],
     "fechar_janelas": ["fechar todas as janelas"],
@@ -121,7 +122,7 @@ def _parecido(lido, codigo):
 
 
 # avisos só informativos (botão OK) que podem ficar na frente de uma janela: responder OK não grava nada
-AVISOS_SO_OK = ("deve selecionar uma parc", "voce deve selecionar", "nao foram encontrados registros",
+AVISOS_SO_OK = ("deve selecionar uma parc", "voce deve selecionar", "nao foram encontrad",
                 "registros com estas caracteristicas", "nao possui parametros informado")
 
 
@@ -419,7 +420,9 @@ def fechar_janela(t):
     t.clicar("fechar_janela", espera=0.3)
     if t.aguardar(fechou, 3):
         return
-    if any(x in t.ler("mensagem") for x in MSG["vazio"]):
+    W, H = t.cfg["resolucao"]
+    aviso = t.ler("mensagem") + " " + t.ler((W // 2 - 320, H // 2 - 170, 640, 340), fator=2)
+    if any(x in aviso for x in MSG["vazio"]):
         t.clicar("btn_ok_vazio", espera=0.6)          # "Não foram encontrados registros" esquecido: OK
     elif "quantidade de parcelas" in t.ler("dialogo_gerar"):
         t.clicar("dlg_cancelar", espera=0.6)

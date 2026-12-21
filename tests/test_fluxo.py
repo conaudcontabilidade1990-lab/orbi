@@ -248,3 +248,31 @@ dm = Dominio(); dm.troca_menu = True
 print(GerarParcelasTodas().executar_empresa(dm, "52", False))
 assert dm.cl.count("troca_empresa") == 1, dm.cl.count("troca_empresa")
 print("ok: geração única", dm.gerados)
+
+# aviso 'Não foram encontrados registros' por cima da grade, com o OCR cortando a palavra ('encontrad'):
+# é lista vazia (OK e nada a gerar), não erro — e não pode travar o fechamento da janela
+from orbi.rotinas.parcelas import ListaVazia  # noqa: E402
+LIDO_CORTADO = ("'ornecedor documento segmento docto. final emissao entrada cfop acumulador valor contabil "
+                "observacao nao foram encontrad")
+dm = Dominio(); dm.janela = True; dm.dlg = False
+_ler_orig = dm.ler
+dm.ler = lambda r, **k: LIDO_CORTADO if r in ("dialogo_gerar", "mensagem") else _ler_orig(r, **k)
+try:
+    ROT["saidas"]._configurar_dialogo(dm); raise AssertionError("devia ser lista vazia")
+except ListaVazia:
+    assert "btn_ok_vazio" in dm.cl and "venc_dropdown" not in dm.cl and "dlg_gerar" not in dm.cl, dm.cl
+# fechar a janela com o aviso esquecido (lido só no centro da tela): responde OK e fecha
+dm = Dominio(); dm.janela = True
+_cl = dm.clicar
+def _clicar(n, **k):
+    if n == "fechar_janela" and "btn_ok_vazio" not in dm.cl:
+        dm.cl.append(n); return              # o aviso na frente bloqueia o X
+    _cl(n, **k)
+dm.clicar = _clicar
+_ler2 = dm.ler
+dm.ler = lambda r, **k: ("nao foram encontrad0s registros" if isinstance(r, tuple) and "btn_ok_vazio" not in dm.cl
+                         else ("" if r == "mensagem" else _ler2(r, **k)))
+d.fechar_janela(dm)
+assert "btn_ok_vazio" in dm.cl and not dm.janela, dm.cl
+assert any(k in "nao foram encontrad" for k in d.AVISOS_SO_OK)
+print("ok: aviso de lista vazia cortado pelo OCR")

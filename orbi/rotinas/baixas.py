@@ -241,8 +241,8 @@ class BaixarParcelas(Rotina):
         W, H = t.cfg["resolucao"]
 
         def busca():
-            if "nao foram encontrados" in t.ler("mensagem") or \
-                    "nao foram encontrados" in t.ler((W // 2 - 300, H // 2 - 150, 600, 300)):
+            if any(k in t.ler("mensagem") for k in d.MSG["vazio"]) or \
+                    any(k in t.ler((W // 2 - 300, H // 2 - 150, 600, 300)) for k in d.MSG["vazio"]):
                 return "vazio"
             return "lista" if "selecionar" in t.ler(_r(xis, L_LER_BUSCAR)) else None
         # empresa grande demora a buscar: espera até 5 min (o tempo da configuração é o mínimo)
