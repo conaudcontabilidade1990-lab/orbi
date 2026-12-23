@@ -339,6 +339,36 @@ class Tela:
     def checar(self):
         if self.parar.is_set():
             raise Cancelado()
+        self._orbi_fora_da_frente()
+
+    _visto_frente = 0.0
+
+    def _orbi_fora_da_frente(self):
+        """Se alguém abriu a janela do Orbi por cima do Domínio no meio da rodada, o Orbi passaria a ler e
+        clicar na própria janela. Minimiza a janela do Orbi (no máximo a cada 2 s) e o Domínio volta à frente."""
+        if os.name != "nt" or os.environ.get("ORBI_TESTE") or time.time() - self._visto_frente < 2:
+            return
+        self._visto_frente = time.time()
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            h = u.GetForegroundWindow()
+            if not h:
+                return
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value != os.getpid() or not u.IsWindowVisible(h):
+                return
+            ex = u.GetWindowLongW(h, -20)
+            if ex & 0x20 or ex & 0x08000000:          # borda azul / painel (deixam o clique passar)
+                return
+            u.ShowWindow(h, 6)                          # SW_MINIMIZE
+            self.log("  a janela do Orbi estava na frente do Domínio — minimizei (acompanhe pelo painel "
+                     "Computadores ou pela borda azul)")
+            time.sleep(0.8)
+        except Exception:       # noqa: BLE001 — nunca atrapalha a rotina
+            pass
 
     def dormir(self, seg):
         fim = time.time() + seg

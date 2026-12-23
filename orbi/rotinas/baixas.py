@@ -348,8 +348,16 @@ class BaixarParcelas(Rotina):
             self._fechar_lista(t, xis)
             if simular:
                 return f"SIMULAÇÃO — débito {deb} / crédito {cred}; cancelado, nada gravado"
+            if deb == 0 and cred == 0:
+                # Central de Soluções (Domínio, código 4660): o Gerar usa a "Conta de pagamento/recebimento"
+                # do acumulador (Arquivos > Acumuladores > Contabilidade > Parcelas). Sem ela, nada é gerado.
+                t.aviso("o Domínio não gerou nenhum lançamento contábil (Gerar clicado 2 vezes)")
+                return ("NÃO gravado — o Domínio não gerou lançamentos contábeis para esta baixa. Confira, nos "
+                        "acumuladores das notas, Arquivos > Acumuladores > Contabilidade > Parcelas: 'Conta de "
+                        "pagamento/recebimento' e histórico (e se a empresa está configurada para gerar os "
+                        "lançamentos). Cancelei e pulei")
             t.aviso(f"débito {deb} ≠ crédito {cred}: não gravei (lido: {getattr(self, '_ultimo_bruto', '')})")
-            return f"NÃO gravado — débito {deb} e crédito {cred} diferentes ou zerados; cancelei e pulei"
+            return f"NÃO gravado — débito {deb} e crédito {cred} diferentes; cancelei e pulei"
 
         t.log(f"  totais iguais e parados há {estavel_s} s (débito = crédito = {deb:.2f}) — gravando")
         t.clicar_em(*_r(bx, B_GRAVAR), espera=1.0)

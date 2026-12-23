@@ -530,7 +530,8 @@ class ExecutarMixin:
         self.lbl_prob_nota = ctk.CTkLabel(self.fr_problema, text="", font=_f(11), text_color=COR["suave"], anchor="w",
                                           justify="left", wraplength=240)
         self.lbl_prob_nota.pack(fill="x", padx=12, pady=(0, 10))
-        ctk.CTkLabel(a, text="Emergência: mouse no canto superior esquerdo da tela.", font=_f(10),
+        ctk.CTkLabel(a, text="Durante a rodada esta janela fica minimizada: o Orbi precisa ver o Domínio. "
+                     "Emergência: mouse no canto superior esquerdo da tela.", font=_f(10),
                      text_color=COR["suave"], justify="left", wraplength=262, anchor="w").pack(side="bottom", fill="x")
 
     def _trocar_vista(self):
@@ -947,6 +948,8 @@ def _explicar(txt):
                                         "Trabalho no Domínio)."),
         ("conta debito igual", "Conta débito igual à conta crédito no cadastro do acumulador/fornecedor."),
         ("nao possui parametros", "A empresa não tem os parâmetros da Contabilidade configurados no Domínio."),
+        ("nao gerou lancamentos", "O Domínio não gerou lançamentos na baixa: falta a Conta de pagamento/recebimento "
+                                  "no acumulador (Contabilidade > Parcelas)."),
         ("relacao de acumulador", "Falta relacionar o acumulador ao CFOP/CST na Configuração de Importação."),
         ("descompactar", "O Domínio não conseguiu abrir o arquivo .zip (corrompido ou com senha)."),
         ("empresa ativa não ficou", "O Domínio não trocou para esta empresa (código não encontrado ou tela ocupada)."),
